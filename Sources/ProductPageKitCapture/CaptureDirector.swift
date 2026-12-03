@@ -4,7 +4,7 @@ public import Observation
 import ProductPageKitControl
 #if os(macOS)
 import AppKit
-#else
+#elseif !os(watchOS)
 import UIKit
 #endif
 
@@ -151,7 +151,7 @@ public final class CaptureDirector<Scene: CaptureScene> {
             self?.connection = nil
         }
         self.connection = connection
-        #if !os(macOS)
+        #if os(iOS) || os(tvOS)
         // Each scene is photographed where it comes to rest; an animation
         // only holds the runner's check for two matching frames back.
         UIView.setAnimationsEnabled(false)
@@ -296,6 +296,14 @@ public final class CaptureDirector<Scene: CaptureScene> {
     private var movingFractions: [CGRect] {
         (window.map(moving.fractions) ?? []) + drivenMoving
     }
+    #elseif os(watchOS)
+    /// A watch app draws dark whatever the launch settings say, and its one
+    /// window fills the screen.
+    private var windowInfo: WindowInfo? { nil }
+
+    private var highlightFractions: [CGRect] { highlights.fractions() }
+
+    private var movingFractions: [CGRect] { moving.fractions() + drivenMoving }
     #else
     /// The window the root view is in, in the launch settings' appearance
     /// where the simulator cannot set one, as an Apple TV's cannot.

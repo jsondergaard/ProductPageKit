@@ -34,7 +34,7 @@ public struct Doctor: Sendable {
         var checks = [await xcode(), xcodeProject()]
         let simulators = Simulators()
         for platform in project.platforms {
-            guard case .simulator(let device) = platform.capture else { continue }
+            guard case .simulator(let device, _) = platform.capture else { continue }
             checks.append(await simulator(platform, device, simulators))
         }
         if project.platforms.contains(where: { $0.isSimulated }) {

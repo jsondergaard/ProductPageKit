@@ -4,6 +4,8 @@ import ProductPageKitControl
 public import SwiftUI
 #if os(macOS)
 import AppKit
+#elseif os(watchOS)
+import WatchKit
 #else
 import UIKit
 #endif
@@ -239,6 +241,28 @@ final class ComponentExporter {
             }
         }
     }
+    #elseif os(watchOS)
+    /// Draws the component in process with `ImageRenderer`, which is all a
+    /// watch has: no window to draw over, and no scroll view to measure.
+    private func export(_ component: CaptureComponent, as request: ComponentRequest) async throws {
+        let height: CGFloat? = switch component.height {
+        case .fitting: nil
+        case .fixed(let height): height
+        case .scrollContent: throw ComponentError.scrollContentOnWatch
+        }
+        let host = ComponentHost()
+        let renderer = ImageRenderer(content: host.wrap(component.view)
+            .frame(width: component.width, height: height, alignment: .topLeading))
+        renderer.scale = max(WKInterfaceDevice.current().screenScale, component.scale ?? 0)
+        renderer.isOpaque = false
+        try await settle(host) { _ = renderer.cgImage }
+        let drawing = try await Self.holdStill {
+            guard let image = renderer.cgImage else { throw ComponentError.empty }
+            return image
+        }
+        guard let png = UIImage(cgImage: drawing).pngData() else { throw ComponentError.empty }
+        send(.exported(ExportedComponent(request, png: png)))
+    }
     #else
     /// Draws the component in process, over the app's own window so glass
     /// samples what it would in the app, until two drawings in a row match.
@@ -323,6 +347,7 @@ enum ComponentError: Error, CustomStringConvertible {
     case notReady
     case unstable
     case empty
+    case scrollContentOnWatch
 
     var description: String {
         switch self {
@@ -330,6 +355,7 @@ enum ComponentError: Error, CustomStringConvertible {
         case .notReady: "the component's .captureReady conditions did not all hold within 30 seconds"
         case .unstable: "the component kept changing for 30 seconds; hold .captureReady false until it settles"
         case .empty: "the component laid out with no size"
+        case .scrollContentOnWatch: "a watch draws a component at a fitting or fixed height, not its scroll content's"
         }
     }
 }
@@ -341,7 +367,7 @@ private extension NSView {
         return subviews.lazy.compactMap(\.firstScrollView).first
     }
 }
-#else
+#elseif !os(watchOS)
 private extension UIView {
     var firstScrollView: UIScrollView? {
         if let scroll = self as? UIScrollView { return scroll }

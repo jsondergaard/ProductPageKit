@@ -25,7 +25,8 @@ struct XcodeBuild: Sendable {
         let actions = forTesting ? ["build", "build-for-testing"] : ["build"]
         let lock = try await exclusively()
         defer { lock.release() }
-        _ = try await Shell.run("/usr/bin/xcrun", ["xcodebuild"] + actions + arguments(destination: destination, configuration: "Debug"),
+        _ = try await Shell.run("/usr/bin/xcrun", ["xcodebuild"] + actions
+                                    + arguments(scheme: platform.xcodeApp?.scheme, destination: destination, configuration: "Debug"),
                                 in: root, log: cache.logs.appending(path: "\(platform.id)-build.log"),
                                 describedAs: "xcodebuild \(actions.joined(separator: " ")) for \(platform.name)")
         return try app(platform)
@@ -38,7 +39,7 @@ struct XcodeBuild: Sendable {
         // `xcodebuild` hands `TEST_RUNNER_<name>` to the test host as `<name>`.
         let passed = Dictionary(uniqueKeysWithValues: environment.map { ("TEST_RUNNER_\($0.key)", $0.value) })
         _ = try await Shell.run("/usr/bin/xcrun", ["xcodebuild", "test-without-building", "-only-testing:\(test)"]
-                                    + arguments(destination: destination, configuration: "Debug"),
+                                    + arguments(scheme: platform.xcodeApp?.scheme, destination: destination, configuration: "Debug"),
                                 in: root, environment: passed, log: log, describedAs: "the test \(test)")
     }
 
@@ -47,7 +48,7 @@ struct XcodeBuild: Sendable {
         let lock = try await exclusively()
         defer { lock.release() }
         _ = try await Shell.run("/usr/bin/xcrun", ["xcodebuild", "archive", "-archivePath", archive.path]
-                                    + arguments(destination: platform.archiveDestination, configuration: "Release")
+                                    + arguments(scheme: nil, destination: platform.archiveDestination, configuration: "Release")
                                     + key.arguments + ["CURRENT_PROJECT_VERSION=\(number)"],
                                 in: root, log: cache.logs.appending(path: "\(platform.key)-archive.log"),
                                 describedAs: "xcodebuild archive for \(platform.name)")
@@ -70,13 +71,14 @@ struct XcodeBuild: Sendable {
         }
     }
 
-    private func arguments(destination: String, configuration: String) -> [String] {
+    /// - Parameter scheme: a platform's own scheme, or nil for the project's.
+    private func arguments(scheme: String?, destination: String, configuration: String) -> [String] {
         let container: [String] = switch xcode.container {
         case .project(let path): ["-project", path]
         case .workspace(let path): ["-workspace", path]
         }
         return container + [
-            "-scheme", xcode.scheme,
+            "-scheme", scheme ?? xcode.scheme,
             "-configuration", configuration,
             "-destination", destination,
             "-derivedDataPath", cache.derivedData.path,
@@ -85,8 +87,10 @@ struct XcodeBuild: Sendable {
     }
 
     /// The app in the platform's products folder whose bundle id is the
-    /// project's: the scheme may build extensions and test hosts beside it.
+    /// platform's own app's or the project's: the scheme may build
+    /// extensions and test hosts beside it.
     func app(_ platform: Platform) throws -> URL {
+        let bundleID = platform.xcodeApp?.bundleID ?? bundleID
         let folder = cache.derivedData.appending(path: "Build/Products/\(Self.productsFolder(platform.kind))")
         let candidates = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         for app in candidates where app.pathExtension == "app" {
@@ -102,6 +106,7 @@ struct XcodeBuild: Sendable {
     static func productsFolder(_ kind: Platform.Kind) -> String {
         switch kind {
         case .iPhone, .iPad, .iPhoneDuo: "Debug-iphonesimulator"
+        case .appleWatch: "Debug-watchsimulator"
         case .appleTV: "Debug-appletvsimulator"
         case .mac: "Debug"
         default: preconditionFailure("\(kind.name) is not built with Xcode")

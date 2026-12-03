@@ -92,6 +92,17 @@ struct DevicesFrames: FrameTheme {
         #expect(plan.targets.allSatisfy { $0.reviewScreenshots.count == 1 })
     }
 
+    /// The App Review screenshots are the project's tests, which a watch's
+    /// own app does not run.
+    @Test func aWatchTakesNoReviewScreenshots() throws {
+        var example = project()
+        example.platforms = [.iPhone(shots: ["inbox"]),
+                             .appleWatch(XcodeApp(scheme: "ExampleWatch", bundleID: "com.example.app.watchkitapp"), shots: ["today"])]
+        let plan = try CapturePlan(project: example, request: CaptureRequest(platforms: example.platforms, locales: example.locales),
+                                   machine: Machine(cores: 4, memory: 64 << 30))
+        #expect(plan.targets.map(\.reviewScreenshots.count) == [1, 0])
+    }
+
     @Test func aSubsetKeepsNumbersForListedShotsAndNamesTheRest() throws {
         let example = project()
         let request = CaptureRequest(platforms: example.platforms, locales: example.locales, shots: ["quiet", "panel"])

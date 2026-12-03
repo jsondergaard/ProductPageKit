@@ -28,7 +28,8 @@ public struct Project: Sendable {
     /// The devices the product page shows, each with its shots. Their App
     /// Store platforms are the versions metadata is written to.
     public var platforms: [Platform]
-    /// App Review screenshots drawn by tests, captured on every platform.
+    /// App Review screenshots drawn by tests, captured on every platform
+    /// that runs the project's own app.
     public var reviewScreenshots: [ReviewScreenshot]
     /// How screenshots are framed. Without a theme, the captures are the
     /// screenshots, and must be a size App Store Connect takes.

@@ -3,6 +3,8 @@ import CoreGraphics
 public import SwiftUI
 #if os(macOS)
 import AppKit
+#elseif os(watchOS)
+import WatchKit
 #else
 import UIKit
 #endif
@@ -31,7 +33,8 @@ extension EnvironmentValues {
 
 /// Views marked for the runner, measured against their window when a scene
 /// is ready. A platform view rather than a geometry reader, which a list row
-/// measures against its own cell.
+/// measures against its own cell; a watch has no platform views, so there
+/// the marker reads its frame on the screen from SwiftUI.
 @MainActor
 final class MarkerRegistry {
     private let markers = NSHashTable<CaptureMarker>.weakObjects()
@@ -46,6 +49,14 @@ final class MarkerRegistry {
     func fractions(in window: NSWindow) -> [CGRect] {
         Self.sorted(markers.allObjects.filter { $0.isOn && $0.window === window && !$0.isHiddenOrHasHiddenAncestor }.map {
             Self.fraction(of: $0.convert($0.bounds, to: nil), in: window.frame.size, flipped: false)
+        })
+    }
+    #elseif os(watchOS)
+    /// As fractions of the screen.
+    func fractions() -> [CGRect] {
+        let screen = WKInterfaceDevice.current().screenBounds.size
+        return Self.sorted(markers.allObjects.filter { $0.isOn && $0.isShowing }.map {
+            Self.fraction(of: $0.frame, in: screen, flipped: true)
         })
     }
     #else
@@ -75,6 +86,14 @@ final class MarkerRegistry {
 final class CaptureMarker: NSView {
     var isOn = false
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+#elseif os(watchOS)
+final class CaptureMarker {
+    var isOn = false
+    /// Where the marked view is on the screen, in points.
+    var frame = CGRect.zero
+    /// On screen: a tab not selected, or a row scrolled away, has disappeared.
+    var isShowing = false
 }
 #else
 final class CaptureMarker: UIView {
@@ -113,6 +132,24 @@ private struct MarkerView: NSViewRepresentable {
 
     func updateNSView(_ marker: CaptureMarker, context: Context) {
         marker.isOn = isOn
+    }
+}
+#elseif os(watchOS)
+private struct MarkerView: View {
+    let isOn: Bool
+    let registry: MarkerRegistry
+    @State private var marker = CaptureMarker()
+
+    var body: some View {
+        Color.clear
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }, action: { marker.frame = $0 })
+            .onChange(of: isOn, initial: true) { _, isOn in marker.isOn = isOn }
+            .onAppear {
+                registry.add(marker)
+                marker.isShowing = true
+            }
+            .onDisappear { marker.isShowing = false }
+            .allowsHitTesting(false)
     }
 }
 #else

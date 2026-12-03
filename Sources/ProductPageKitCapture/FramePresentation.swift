@@ -1,8 +1,11 @@
 #if DEBUG
-import QuartzCore
 #if os(macOS)
 import AppKit
+import QuartzCore
+#elseif os(watchOS)
+import Foundation
 #else
+import QuartzCore
 import UIKit
 #endif
 
@@ -22,6 +25,13 @@ final class FramePresentation: NSObject {
     /// Calls `then` after `frames` refreshes. The display link holds the
     /// presentation until it is invalidated.
     static func after(frames: Int = 2, then: @escaping @MainActor () -> Void) {
+        #if os(watchOS)
+        // No display link on a watch: the same number of refreshes at 60 Hz.
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(Double(frames) / 60))
+            then()
+        }
+        #else
         let presentation = FramePresentation(frames: frames, then: then)
         #if os(macOS)
         // No screen, as in a test run without a display: nothing waits to be shown.
@@ -30,8 +40,10 @@ final class FramePresentation: NSObject {
         let link = CADisplayLink(target: presentation, selector: #selector(tick))
         #endif
         link.add(to: .main, forMode: .common)
+        #endif
     }
 
+    #if !os(watchOS)
     @objc private func tick(_ link: CADisplayLink) {
         remaining -= 1
         guard remaining <= 0, let then else { return }
@@ -39,5 +51,6 @@ final class FramePresentation: NSObject {
         link.invalidate()
         then()
     }
+    #endif
 }
 #endif

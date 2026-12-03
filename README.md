@@ -6,7 +6,7 @@ one command-line tool:
 
 - the copy, in an Xcode String Catalog with translation states, and a local
   page for reviewing and editing it
-- screenshots captured from the running app on iPhone, iPad, iPhone Duo, Mac and Apple TV
+- screenshots captured from the running app on iPhone, iPad, iPhone Duo, Apple Watch, Mac and Apple TV
   simulators and on Android emulators and devices, then framed in the app's
   own look by Swift code you write
 - the product page header and search result videos, rendered from the same
@@ -260,7 +260,7 @@ holds still when `\.isCapturingScreenshots` is true; one that cannot, such
 as playing video, is marked `.captureMoving()` and left out of the
 comparison.
 
-- iPhone, iPad, iPhone Duo and Apple TV run on cloned simulators, one for
+- iPhone, iPad, iPhone Duo, Apple Watch and Apple TV run on cloned simulators, one for
   every four cores and every 4 GB of memory past 8, at most one per locale
   and one for the screens tests put up, with 9:41 in the status bar. Each
   boots without the background services no app's own screens draw on
@@ -275,6 +275,18 @@ comparison.
   never on a foldable. iPhone Duo's simulators boot folded, so each is
   opened flat after it boots, by the hinge event Device Hub's slider sends,
   and captured on its inner display, which is landscape.
+- Apple Watch is the watch app, built by its own scheme and found by its
+  own bundle id, on the largest watch: Ultra's 422 × 514, the
+  `APP_WATCH_ULTRA` set on the iOS page. The watch app links
+  `ProductPageKitCapture` and directs its scenes as a phone app does. Its
+  simulator takes no status bar override, appearance or text size, so the
+  clock shows the time of the capture and the app draws dark at the
+  system's text size. A component on a watch is drawn by `ImageRenderer`,
+  at a fitting or fixed height.
+
+  ```swift
+  .appleWatch(XcodeApp(scheme: "ExampleWatch", bundleID: "com.example.app.watchkitapp"), shots: ["today"])
+  ```
 - The app runs in each locale it captures. The simulator itself, which
   draws the status bar and the system's own screens, stays in the primary
   locale unless `simulatorLocale: .captured` moves it to each in turn. That

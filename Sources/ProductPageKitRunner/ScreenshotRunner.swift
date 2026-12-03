@@ -217,7 +217,7 @@ public struct ScreenshotRunner: Sendable {
 
         init(_ platform: Platform, simulators: Simulators) async throws {
             switch platform.capture {
-            case .simulator(let device):
+            case .simulator(let device, _):
                 let (type, runtime) = try await simulators.resolve(device, for: platform.kind)
                 self = .simulator(base: try await simulators.base(type, runtime: runtime), name: "\(type.name), \(runtime.name)",
                                   os: runtime.platform)
@@ -279,7 +279,7 @@ public struct ScreenshotRunner: Sendable {
                 nil
             }
             let workers = SimulatorWorkers(simulators: simulators, base: base) { udid in
-                SimulatorWorker(simulators: simulators, udid: udid, os: os, bundleID: project.bundleID,
+                SimulatorWorker(simulators: simulators, udid: udid, os: os, bundleID: target.platform.bundleID(in: project),
                                 appearance: project.appearance, contentSize: project.contentSize,
                                 statusBar: target.platform.kind.statusBar,
                                 systemLocale: project.simulatorLocale == .primary ? project.primaryLocale : nil,
@@ -551,7 +551,7 @@ public struct ScreenshotRunner: Sendable {
         do {
             let session = try await AppSession(mailbox: mailbox, pid: pid, describedAs: "\(project.name) on \(device.name)",
                                                bringToFront: device.bringToFront)
-            try session.check(bundleID: project.bundleID, platform: target.platform.controlPlatform,
+            try session.check(bundleID: target.platform.bundleID(in: project), platform: target.platform.controlPlatform,
                               scenes: target.shots(in: locale).map(\.scene))
             return (session, pid)
         } catch {
@@ -706,17 +706,25 @@ public struct ScreenshotRunner: Sendable {
 extension Platform.Kind {
     /// An iPad's status bar shows the date beside the time; an iPhone's and
     /// an Android phone's or tablet's the time alone, and a TV, a watch and
-    /// a graphic none.
+    /// a graphic none. Apple Watch shows the time, but its simulator takes
+    /// no override, nor an appearance or a text size: it is the time of the
+    /// capture, and the app is dark at the system's text size.
     var statusBar: StatusBar {
         switch self {
         case .iPhone, .iPhoneDuo, .androidPhone, .androidTablet7, .androidTablet10: .time
         case .iPad: .dateAndTime
-        case .appleTV, .mac, .androidTV, .wear, .featureGraphic, .tvBanner: .none
+        case .appleWatch, .appleTV, .mac, .androidTV, .wear, .featureGraphic, .tvBanner: .none
         }
     }
 }
 
 extension Platform {
+    /// The bundle id the platform's app installs as: its own app's, or the
+    /// project's.
+    func bundleID(in project: Project) -> String {
+        xcodeApp?.bundleID ?? project.bundleID
+    }
+
     var isSimulated: Bool {
         if case .simulator = capture { true } else { false }
     }
@@ -724,6 +732,7 @@ extension Platform {
     var controlPlatform: ControlPlatform {
         switch kind {
         case .iPhone, .iPad, .iPhoneDuo: .iOS
+        case .appleWatch: .watchOS
         case .appleTV: .tvOS
         case .mac: .macOS
         default: preconditionFailure("\(name) is not driven through the control protocol")

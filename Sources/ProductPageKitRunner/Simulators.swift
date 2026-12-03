@@ -144,7 +144,9 @@ struct Simulators: Sendable {
         } else {
             udid = String(decoding: try await simctl(["create", name, type.identifier, runtime.identifier]), as: UTF8.self)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            try await boot(udid)
+            // Booted whole: the services are turned off per clone, by UDID,
+            // and a clone takes none of its base's.
+            try await finishBooting(udid)
             try await shutdown(udid)
         }
         if type.productFamily == "iPad" { try setFullScreenApps(of: try await device(udid)) }
@@ -183,6 +185,14 @@ struct Simulators: Sendable {
     /// `SlimServices`. A runtime that ignored them would run each worker at
     /// several times the memory the run planned for, so that stops the run.
     func boot(_ udid: String) async throws {
+        try await finishBooting(udid)
+        let disabled = String(decoding: try await simctl(["spawn", udid, "launchctl", "print-disabled", "system"]), as: UTF8.self)
+        let missing = SlimServices.missing(in: disabled)
+        guard missing.isEmpty else { throw RunnerError.servicesNotSlimmed(udid, missing: missing.count) }
+    }
+
+    /// Boots the device and returns once it has finished.
+    private func finishBooting(_ udid: String) async throws {
         // A service the system waits on, turned off, holds the boot forever.
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { _ = try await simctl(["bootstatus", udid, "-b"]) }
@@ -193,9 +203,6 @@ struct Simulators: Sendable {
             try await group.next()
             group.cancelAll()
         }
-        let disabled = String(decoding: try await simctl(["spawn", udid, "launchctl", "print-disabled", "system"]), as: UTF8.self)
-        let missing = SlimServices.missing(in: disabled)
-        guard missing.isEmpty else { throw RunnerError.servicesNotSlimmed(udid, missing: missing.count) }
     }
 
     func shutdown(_ udid: String) async throws {
@@ -380,6 +387,7 @@ struct Simulators: Sendable {
         case .iPhone: ("iOS", "iPhone", false)
         case .iPad: ("iOS", "iPad", false)
         case .iPhoneDuo: ("iOS", "iPhone", true)
+        case .appleWatch: ("watchOS", "Apple Watch", false)
         case .appleTV: ("tvOS", "Apple TV", false)
         case .mac: ("macOS", "Mac", false)
         default: preconditionFailure("\(kind.name) does not run on a simulator")

@@ -124,7 +124,9 @@ public struct CapturePlan: Sendable {
         targets = request.platforms.filter { if case .drawn = $0.capture { false } else { true } }.compactMap { platform in
             let shots = request.shots ?? project.captures(on: platform.kind)
             let components = request.shots == nil ? project.components(on: platform.kind) : []
-            let reviews = request.shots == nil && platform.store == .appStore ? project.reviewScreenshots : []
+            // The project's tests run in the project's app, which a watch's
+            // own app is not.
+            let reviews = request.shots == nil && platform.store == .appStore && platform.xcodeApp == nil ? project.reviewScreenshots : []
             let renders = Renders(locale: project.primaryLocale, shots: project.renderCaptures(on: platform.kind),
                                   components: project.renderComponents(on: platform.kind), tests: project.renderTests(on: platform.kind))
             let primary = request.shots == nil && request.locales.contains(project.primaryLocale)
@@ -184,8 +186,8 @@ public struct CapturePlan: Sendable {
     public var lines: [String] {
         targets.flatMap { target -> [String] in
             let place = switch target.platform.capture {
-            case .simulator(.largest): "the largest \(Simulators.describe(target.platform.kind)) simulator"
-            case .simulator(.named(let name)): name
+            case .simulator(.largest, _): "the largest \(Simulators.describe(target.platform.kind)) simulator"
+            case .simulator(.named(let name), _): name
             case .window(let size): size.map { "a \(Int($0.width)) × \(Int($0.height)) window" } ?? "a window"
             case .android(let device, _): device.description
             case .drawn: "nothing"

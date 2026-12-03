@@ -32,6 +32,9 @@ public struct Platform: Sendable {
         /// The foldable iPhone, opened flat and captured on its inner
         /// display, which is landscape.
         case iPhoneDuo = "duo"
+        /// Apple Watch Ultra's screen, which App Store Connect shows on the
+        /// iOS product page for an app that carries a watch app.
+        case appleWatch = "watch"
         case mac = "macos"
         case appleTV = "tvos"
         case androidPhone = "android"
@@ -49,6 +52,7 @@ public struct Platform: Sendable {
             case .iPhone: "iPhone 6.9\""
             case .iPad: "iPad 13\""
             case .iPhoneDuo: "iPhone Duo"
+            case .appleWatch: "Apple Watch"
             case .mac: "Mac"
             case .appleTV: "Apple TV"
             case .androidPhone: "Android phone"
@@ -63,7 +67,7 @@ public struct Platform: Sendable {
 
         public var store: Store {
             switch self {
-            case .iPhone, .iPad, .iPhoneDuo, .mac, .appleTV: .appStore
+            case .iPhone, .iPad, .iPhoneDuo, .appleWatch, .mac, .appleTV: .appStore
             default: .googlePlay
             }
         }
@@ -71,7 +75,7 @@ public struct Platform: Sendable {
         /// The App Store version its screenshots go on, or nil for Google Play.
         public var storePlatform: StorePlatform? {
             switch self {
-            case .iPhone, .iPad, .iPhoneDuo: .iOS
+            case .iPhone, .iPad, .iPhoneDuo, .appleWatch: .iOS
             case .mac: .macOS
             case .appleTV: .tvOS
             default: nil
@@ -84,11 +88,14 @@ public struct Platform: Sendable {
         /// slot App Store Connect labels "6.9-inch Display" and which takes
         /// 1320 × 2868. iPhone Duo's is missing from Apple's OpenAPI
         /// document; the API takes `APP_IPHONE_DUO`, for both displays.
+        /// Apple Watch is `APP_WATCH_ULTRA`, the largest watch screen, which
+        /// App Store Connect scales the smaller watches from.
         public var displayType: String? {
             switch self {
             case .iPhone: "APP_IPHONE_67"
             case .iPad: "APP_IPAD_PRO_3GEN_129"
             case .iPhoneDuo: "APP_IPHONE_DUO"
+            case .appleWatch: "APP_WATCH_ULTRA"
             case .mac: "APP_DESKTOP"
             case .appleTV: "APP_APPLE_TV"
             default: nil
@@ -127,6 +134,8 @@ public struct Platform: Sendable {
             case .iPad: [CGSize(width: 2064, height: 2752), CGSize(width: 2048, height: 2732)]
             // The inner display, then the outer.
             case .iPhoneDuo: [CGSize(width: 2853, height: 2007), CGSize(width: 2034, height: 1398)]
+            // Ultra 3 and later, then Ultra and Ultra 2. Portrait only.
+            case .appleWatch: [CGSize(width: 422, height: 514), CGSize(width: 410, height: 502)]
             case .mac: [CGSize(width: 2880, height: 1800), CGSize(width: 2560, height: 1600), CGSize(width: 1440, height: 900),
                         CGSize(width: 1280, height: 800)]
             case .appleTV: [CGSize(width: 3840, height: 2160), CGSize(width: 1920, height: 1080)]
@@ -152,6 +161,7 @@ public struct Platform: Sendable {
             case .iPhone: .iPhone
             case .iPad: .iPad
             case .iPhoneDuo: .iPhoneDuo
+            case .appleWatch: .appleWatch
             case .mac: .mac
             case .appleTV: .appleTV
             case .androidPhone: .androidPhone
@@ -164,7 +174,9 @@ public struct Platform: Sendable {
     }
 
     public enum Capture: Sendable {
-        case simulator(SimulatorDevice)
+        /// A simulator running `app`, or the project's scheme and app when
+        /// it is nil.
+        case simulator(SimulatorDevice, app: XcodeApp? = nil)
         /// The Mac app's window, at this content size in points.
         case window(CGSize?)
         /// An Android emulator or device, driven over adb, running `app`, or
@@ -178,6 +190,13 @@ public struct Platform: Sendable {
     public var shots: [Shot]
     public let capture: Capture
 
+    /// The simulator's own app, such as a watch app built by a scheme of its
+    /// own under a bundle id of its own. Nil for the project's.
+    public var xcodeApp: XcodeApp? {
+        guard case .simulator(_, let app) = capture else { return nil }
+        return app
+    }
+
     public static func iPhone(device: SimulatorDevice = .largest, shots: [Shot] = []) -> Platform {
         Platform(kind: .iPhone, shots: shots, capture: .simulator(device))
     }
@@ -188,6 +207,13 @@ public struct Platform: Sendable {
 
     public static func iPhoneDuo(device: SimulatorDevice = .largest, shots: [Shot] = []) -> Platform {
         Platform(kind: .iPhoneDuo, shots: shots, capture: .simulator(device))
+    }
+
+    /// - Parameter app: the watch app's scheme and bundle id. The watch app
+    ///   links `ProductPageKitCapture` and directs its scenes as a phone app
+    ///   does.
+    public static func appleWatch(_ app: XcodeApp, device: SimulatorDevice = .largest, shots: [Shot] = []) -> Platform {
+        Platform(kind: .appleWatch, shots: shots, capture: .simulator(device, app: app))
     }
 
     public static func appleTV(device: SimulatorDevice = .largest, shots: [Shot] = []) -> Platform {
@@ -250,7 +276,22 @@ public struct Platform: Sendable {
         if case .android(let device, _) = capture, device.name.isEmpty {
             problems.append("\(name) names no Android emulator or device")
         }
+        if let app = xcodeApp, app.scheme.isEmpty || app.bundleID.isEmpty {
+            problems.append("\(name) names no scheme or bundle id for its app")
+        }
         return problems
+    }
+}
+
+/// An app in the project's Xcode container other than the project's own: its
+/// scheme, and the bundle id the app it builds installs as.
+public struct XcodeApp: Hashable, Sendable {
+    public var scheme: String
+    public var bundleID: String
+
+    public init(scheme: String, bundleID: String) {
+        self.scheme = scheme
+        self.bundleID = bundleID
     }
 }
 

@@ -33,6 +33,27 @@ import Testing
         }
     }
 
+    /// A watch app is found in the watch simulator's products by its own
+    /// bundle id, beside the phone app the same build embeds it in, and is
+    /// driven through the protocol as a watch.
+    @Test func aWatchAppIsFoundByItsOwnBundleID() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = Cache(bundleID: "com.example.app", root: root)
+        let products = cache.derivedData.appending(path: "Build/Products/Debug-watchsimulator")
+        for (name, bundleID) in [("Widgets.app", "com.example.app.watchkitapp.widgets"), ("Watch.app", "com.example.app.watchkitapp")] {
+            let app = products.appending(path: name)
+            try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+            #expect(NSDictionary(dictionary: ["CFBundleIdentifier": bundleID]).write(to: app.appending(path: "Info.plist"), atomically: true))
+        }
+        let watch = Platform.appleWatch(XcodeApp(scheme: "Watch", bundleID: "com.example.app.watchkitapp"))
+        let build = XcodeBuild(xcode: .project("Example.xcodeproj", scheme: "Example"), root: root, cache: cache,
+                               bundleID: "com.example.app", log: { _ in })
+        #expect(try build.app(watch).lastPathComponent == "Watch.app")
+        #expect(watch.bundleID(in: project()) == "com.example.app.watchkitapp")
+        #expect(watch.controlPlatform == .watchOS && watch.kind.statusBar == .none)
+    }
+
     /// A player turns an iPhone on its side; a frame of any shape with
     /// something drawn is kept.
     @Test func aCaptureOnItsSideIsKept() throws {
@@ -942,6 +963,25 @@ import Testing
         let iPhoneDuo = try Simulators.pick(.largest, for: .iPhoneDuo, in: runtimes)
         #expect(iPhoneDuo.type.name == "Duo" && iPhoneDuo.runtime.version == "27.1")
         #expect(throws: RunnerError.self) { try Simulators.pick(.largest, for: .iPhoneDuo, in: Array(runtimes.prefix(1))) }
+    }
+
+    /// Apple Watch takes the watch with the most pixels in the newest
+    /// watchOS, and never a phone.
+    @Test func appleWatchTakesTheLargestWatch() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let ultra = try type("Ultra", family: "Apple Watch", displays: [422], in: folder)
+        let series = try type("Series", family: "Apple Watch", displays: [416], in: folder)
+        let proMax = try type("Pro Max", family: "iPhone", displays: [1320], in: folder)
+        let runtimes = [
+            Simulators.Runtime(identifier: "watch", name: "watchOS 27.2", version: "27.2", platform: "watchOS",
+                               isAvailable: true, supportedDeviceTypes: [series, ultra]),
+            Simulators.Runtime(identifier: "ios", name: "iOS 27.2", version: "27.2", platform: "iOS",
+                               isAvailable: true, supportedDeviceTypes: [proMax]),
+        ]
+        let watch = try Simulators.pick(.largest, for: .appleWatch, in: runtimes)
+        #expect(watch.type.name == "Ultra" && watch.runtime.platform == "watchOS")
+        #expect(Simulators.types([ultra, series, proMax], for: .appleWatch).map(\.name) == ["Ultra", "Series"])
     }
 }
 

@@ -59,12 +59,15 @@ public enum ControlPlatform: String, Codable, Sendable {
     case iOS = "ios"
     case tvOS = "tvos"
     case macOS = "macos"
+    case watchOS = "watchos"
 
     public static var current: ControlPlatform {
         #if os(macOS)
         .macOS
         #elseif os(tvOS)
         .tvOS
+        #elseif os(watchOS)
+        .watchOS
         #else
         .iOS
         #endif

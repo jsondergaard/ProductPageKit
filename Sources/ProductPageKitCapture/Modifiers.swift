@@ -109,7 +109,10 @@ private struct DirectorModifier<Scene: CaptureScene>: ViewModifier {
             .onChange(of: scenePhase, initial: true) { _, phase in
                 director.update(active: phase == .active)
             }
+            #if !os(watchOS)
+            // A watch app has no window to hand over.
             .background(WindowReader { director.attach($0) })
+            #endif
             .onAppear { director.start(apply: apply) }
     }
 }
@@ -150,7 +153,7 @@ private struct WindowReader: NSViewRepresentable {
         }
     }
 }
-#else
+#elseif !os(watchOS)
 private struct WindowReader: UIViewRepresentable {
     let found: @MainActor (UIWindow) -> Void
 

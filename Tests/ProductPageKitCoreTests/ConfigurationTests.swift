@@ -44,6 +44,29 @@ import Testing
         #expect(duo.bezel == .iPhoneDuo)
     }
 
+    /// Apple Watch is a set of its own on the iOS page, taken at Ultra's
+    /// sizes, portrait only, from a watch app with its own scheme and bundle
+    /// id.
+    @Test func appleWatchIsAnIOSSetOfItsOwn() {
+        var example = project()
+        let app = XcodeApp(scheme: "ExampleWatch", bundleID: "com.example.app.watchkitapp")
+        example.platforms = [.iPhone(), .appleWatch(app, shots: ["home"])]
+        #expect(example.storePlatforms == [.iOS])
+        #expect(example.problems().isEmpty)
+        let watch = Platform.Kind.appleWatch
+        #expect(watch.displayType == "APP_WATCH_ULTRA")
+        #expect(watch.screenshotSize == CGSize(width: 422, height: 514))
+        #expect(watch.appStoreSizes == [CGSize(width: 422, height: 514), CGSize(width: 410, height: 502)])
+        #expect(watch.bezel == .appleWatch)
+        #expect(example.platforms[1].xcodeApp == app && example.platforms[0].xcodeApp == nil)
+    }
+
+    @Test func aWatchAppWithoutASchemeIsAProblem() {
+        var example = project()
+        example.platforms = [.appleWatch(XcodeApp(scheme: "", bundleID: "com.example.app.watchkitapp"))]
+        #expect(example.problems() == ["Apple Watch names no scheme or bundle id for its app"])
+    }
+
     @Test func duplicateLocalesAndPlatformsAreProblems() {
         var example = project(locales: [StoreLocale("en", store: "en-US"), StoreLocale("en", store: "en-GB")])
         example.platforms = [.iPhone(), .iPhone()]
