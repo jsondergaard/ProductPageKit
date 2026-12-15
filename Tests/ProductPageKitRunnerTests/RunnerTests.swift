@@ -857,6 +857,71 @@ import Testing
 }
 
 
+/// A project's computed answers and files, as the capture file server
+/// answers the app with them.
+@Suite struct CaptureFilesServingTests {
+    /// An API on one path, told apart by its query, beside a stream path
+    /// that serves one of the files.
+    struct API: CaptureFiles {
+        var port: UInt16 { 8721 }
+        var names: [String] { ["film.mp4", "poster.jpg"] }
+        func prepare(in directory: URL, log: @escaping @Sendable (String) -> Void) async throws {}
+
+        func answer(_ request: CaptureFileRequest) -> CaptureFileAnswer? {
+            if request.path == "/api.php" {
+                return .data(Data("{\"action\":\"\(request["action"] ?? "")\"}".utf8), contentType: "application/json")
+            }
+            if request.path.hasPrefix("/movie/") { return .file(request.path.hasSuffix(".mp4") ? "film.mp4" : "secret.txt") }
+            return nil
+        }
+    }
+
+    struct Plain: CaptureFiles {
+        var port: UInt16 { 8721 }
+        var names: [String] { ["film.mp4"] }
+        func prepare(in directory: URL, log: @escaping @Sendable (String) -> Void) async throws {}
+    }
+
+    private func directory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "capture-files-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        for name in ["film.mp4", "poster.jpg", "secret.txt"] { try Data(name.utf8).write(to: directory.appending(path: name)) }
+        return directory
+    }
+
+    private func response(_ path: String, from files: any CaptureFiles, in directory: URL, method: String = "GET") -> HTTPServer.Response {
+        ScreenshotRunner.response(to: HTTPServer.Request(method: method, path: path, headers: [:], body: Data()), from: files, in: directory)
+    }
+
+    @Test func theProjectAnswersByPathAndQuery() throws {
+        let directory = try directory()
+        let answer = response("/api.php?username=u&action=get%5Flist", from: API(), in: directory)
+        #expect(answer.status == 200)
+        #expect(answer.contentType == "application/json")
+        #expect(answer.body == .data(Data(#"{"action":"get_list"}"#.utf8)))
+    }
+
+    @Test func anAnswerCanServeOneOfTheFilesUnderAnotherPath() throws {
+        let directory = try directory()
+        let film = response("/movie/u/p/12.mp4", from: API(), in: directory)
+        #expect(film.status == 200)
+        #expect(film.contentType == "video/mp4")
+        #expect(film.body == .file(directory.appending(path: "film.mp4"), offset: 0, length: 8))
+        // A file the project does not name is not served, whatever answers it.
+        #expect(response("/movie/u/p/12.txt", from: API(), in: directory).status == 404)
+    }
+
+    @Test func withoutAnAnswerThePathNamesAFile() throws {
+        let directory = try directory()
+        for files in [API(), Plain()] as [any CaptureFiles] {
+            #expect(response("/film.mp4?title=Dune", from: files, in: directory).body == .file(directory.appending(path: "film.mp4"), offset: 0, length: 8))
+            #expect(response("/secret.txt", from: files, in: directory).status == 404)
+            #expect(response("/film.mp4", from: files, in: directory, method: "POST").status == 404)
+        }
+        #expect(response("/api.php?action=get_list", from: Plain(), in: directory).status == 404)
+    }
+}
+
 @Suite struct TestRetryTests {
     /// A UI test whose app launch the simulator dropped is run again; one
     /// that failed for any other reason is not.

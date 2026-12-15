@@ -197,17 +197,31 @@ public struct ScreenshotRunner: Sendable {
         let directory = cache.files
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try await files.prepare(in: directory, log: log)
-        let names = Set(files.names)
-        let server = try HTTPServer(port: files.port) { request in
-            let name = String(request.path.dropFirst().prefix { $0 != "?" }).removingPercentEncoding ?? ""
-            guard request.method == "GET" || request.method == "HEAD", names.contains(name) else { return .error(404, "no such file") }
-            let type = name.hasSuffix(".mp4") || name.hasSuffix(".m4v") ? "video/mp4" : "application/octet-stream"
-            return (try? .file(directory.appending(path: name), contentType: type, range: request.headers["range"]))
-                ?? .error(404, "no such file")
-        }
+        let server = try HTTPServer(port: files.port) { request in Self.response(to: request, from: files, in: directory) }
         _ = try await server.start()
-        log("Serving \(counted(names.count, "capture file")) on port \(files.port)")
+        log("Serving \(counted(files.names.count, "capture file")) on port \(files.port)")
         return server
+    }
+
+    /// What `files`, prepared in `directory`, answer `request` with: the
+    /// project's own answer, else the file its path names.
+    static func response(to request: HTTPServer.Request, from files: any CaptureFiles, in directory: URL) -> HTTPServer.Response {
+        guard request.method == "GET" || request.method == "HEAD" else { return .error(404, "no such file") }
+        let path = request.route.removingPercentEncoding ?? ""
+        let asked = CaptureFileRequest(path: path, query: URLComponents(string: request.path)?.queryItems ?? [])
+        let name: String
+        switch files.answer(asked) {
+        case .data(let data, let contentType)?:
+            return HTTPServer.Response(status: 200, contentType: contentType, body: data)
+        case .file(let file)?:
+            name = file
+        case nil:
+            name = String(path.dropFirst())
+        }
+        guard files.names.contains(name) else { return .error(404, "no such file") }
+        let type = name.hasSuffix(".mp4") || name.hasSuffix(".m4v") ? "video/mp4" : "application/octet-stream"
+        return (try? .file(directory.appending(path: name), contentType: type, range: request.headers["range"]))
+            ?? .error(404, "no such file")
     }
 
     /// Where a platform builds and runs.

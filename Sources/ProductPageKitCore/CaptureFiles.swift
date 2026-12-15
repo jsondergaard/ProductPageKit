@@ -12,4 +12,42 @@ public protocol CaptureFiles: Sendable {
     /// Makes sure each named file is in `directory`, which the cache keeps
     /// between runs, so a file already there need not be made again.
     func prepare(in directory: URL, log: @escaping @Sendable (String) -> Void) async throws
+    /// What the app gets for `request` in place of the file its path names,
+    /// or nil for that file: a server's API, whose answers a path alone
+    /// does not tell apart, or one of the files under another path. Asked
+    /// before the files are looked up, for every GET and HEAD. Nil unless a
+    /// project answers.
+    func answer(_ request: CaptureFileRequest) -> CaptureFileAnswer?
+}
+
+extension CaptureFiles {
+    public func answer(_ request: CaptureFileRequest) -> CaptureFileAnswer? { nil }
+}
+
+/// A request the app makes of its capture files.
+public struct CaptureFileRequest: Sendable, Equatable {
+    /// Decoded, from its leading slash and without the query:
+    /// `/player_api.php`.
+    public let path: String
+    /// The query's items, decoded, in their order.
+    public let query: [URLQueryItem]
+
+    public init(path: String, query: [URLQueryItem] = []) {
+        self.path = path
+        self.query = query
+    }
+
+    /// The first value the query gives `name`, or nil when it gives none.
+    public subscript(_ name: String) -> String? {
+        query.first { $0.name == name }?.value
+    }
+}
+
+/// What a project answers a `CaptureFileRequest` with.
+public enum CaptureFileAnswer: Sendable, Equatable {
+    /// These bytes, as `contentType`.
+    case data(Data, contentType: String)
+    /// The file of this name, served as a request for it is: whole or in
+    /// the range asked for. One the files do not name is not found.
+    case file(String)
 }

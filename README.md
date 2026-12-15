@@ -320,6 +320,44 @@ comparison.
 - `-ProductPageScene <name>` opens the app on a scene without a runner, which
   is how UI tests reach a fixture.
 
+### Files the app reads
+
+A project's `files` are what the app reads while it is captured, such as a
+film its player plays, prepared once into the cache and served at
+`http://127.0.0.1:<port>/<name>`, so a capture never waits on the network.
+A path names a file, and its query is ignored.
+
+An app that reads a server's API, whose answers one path and a query tell
+apart, gets them from `answer(_:)`, which is asked first for every request.
+It answers with bytes, or with one of the files under another path, served
+whole or in the range asked for; nil falls through to the file the path
+names.
+
+```swift
+struct DemoMedia: CaptureFiles {
+    var port: UInt16 { 8721 }
+    var names: [String] { ["film.mp4", "poster.jpg"] }
+
+    func prepare(in directory: URL, log: @escaping @Sendable (String) -> Void) async throws {
+        // Downloads or makes each named file unless it is there.
+    }
+
+    func answer(_ request: CaptureFileRequest) -> CaptureFileAnswer? {
+        switch request.path {
+        case "/api.php" where request["action"] == "films":
+            .data(Data(#"[{"id":1,"poster":"http://127.0.0.1:8721/poster.jpg"}]"#.utf8), contentType: "application/json")
+        case let path where path.hasPrefix("/movie/"):
+            .file("film.mp4")
+        default:
+            nil
+        }
+    }
+}
+```
+
+The ledger stamps the files' sizes, not the answers: captures taken before
+an answer changed are kept until `--force` takes them again.
+
 ### On Android
 
 Android platforms are captured over adb, on an emulator booted without a
