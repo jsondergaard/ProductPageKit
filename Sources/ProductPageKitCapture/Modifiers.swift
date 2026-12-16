@@ -31,17 +31,29 @@ extension View {
 /// A condition reaches the director twice: as a preference, which the
 /// director's modifier stamps with the scene generation it was drawn for, and
 /// through the environment, which reaches into sheets and covers, where no
-/// preference goes.
+/// preference goes. Through the environment it counts only while the view is
+/// on screen: one built but never shown, as in a tab not chosen, would hold
+/// the capture back for good.
 private struct ReadyModifier: ViewModifier {
     let isReady: Bool
     @Environment(\.captureConditions) private var conditions
     @State private var id = UUID()
+    @State private var isShown = false
 
     func body(content: Content) -> some View {
         content
             .preference(key: CaptureReadinessKey.self, value: CaptureReadiness(generation: nil, conditionsMet: isReady))
-            .onChange(of: isReady, initial: true) { _, isReady in conditions?.set(id, isReady) }
-            .onDisappear { conditions?.remove(id) }
+            .onAppear {
+                isShown = true
+                conditions?.set(id, isReady)
+            }
+            .onChange(of: isReady) { _, isReady in
+                if isShown { conditions?.set(id, isReady) }
+            }
+            .onDisappear {
+                isShown = false
+                conditions?.remove(id)
+            }
     }
 }
 
