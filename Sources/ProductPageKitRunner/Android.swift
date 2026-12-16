@@ -83,6 +83,12 @@ struct AndroidConnection: Sendable {
     /// Finds `device` online, or boots its AVD with no window, its output in
     /// `log`.
     static func open(_ device: AndroidDevice, sdk: AndroidSDK, log: URL) async throws -> AndroidConnection {
+        let connection = try await connect(device, sdk: sdk, log: log)
+        if connection.serial.hasPrefix("emulator-") { await connection.setClockToMac() }
+        return connection
+    }
+
+    private static func connect(_ device: AndroidDevice, sdk: AndroidSDK, log: URL) async throws -> AndroidConnection {
         _ = try await sdk.adb(["start-server"])
         switch device {
         case .device(let serial):
@@ -129,6 +135,14 @@ struct AndroidConnection: Sendable {
             try await Task.sleep(for: .seconds(2))
         }
         throw RunnerError.timedOut("\(device) to boot")
+    }
+
+    /// Sets an emulator's clock to this Mac's. A quick boot restores the
+    /// time its snapshot was saved at, and an app would show that day: a
+    /// guide with nothing on now. System images before Android 12 have no
+    /// `cmd alarm set-time` and keep their own clock.
+    func setClockToMac() async {
+        _ = try? await shell("cmd alarm set-time \(Int64((Date.now.timeIntervalSince1970 * 1000).rounded()))")
     }
 
     /// Shuts down an emulator the run booted; leaves anything else running.

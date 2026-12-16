@@ -143,4 +143,31 @@ struct GraphicFrames: FrameTheme {
         #expect(sdk.adb == adb.path)
         #expect(sdk.emulator == root.appending(path: "emulator/emulator").path)
     }
+
+    /// An emulator's clock is set to the Mac's, as a quick boot restores
+    /// its snapshot's; a phone's is its own.
+    @Test(arguments: [("emulator-5554", true), ("R58N12345", false)])
+    func anEmulatorTakesTheMacsTime(serial: String, isSet: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "adb-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let adb = root.appending(path: "adb"), calls = root.appending(path: "calls")
+        let script = """
+            #!/bin/sh
+            echo "$*" >> \(calls.path)
+            [ "$1" = devices ] && printf 'List of devices attached\\n\(serial)\\tdevice\\n'
+            exit 0
+            """
+        try Data(script.utf8).write(to: adb)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: adb.path)
+
+        let before = Int64(Date.now.timeIntervalSince1970 * 1000)
+        _ = try await AndroidConnection.open(.device(serial), sdk: AndroidSDK(adb: adb.path, emulator: ""), log: root.appending(path: "log"))
+        let after = Int64(Date.now.timeIntervalSince1970 * 1000)
+
+        let times = try String(contentsOf: calls, encoding: .utf8).split(separator: "\n")
+            .filter { $0.contains("cmd alarm set-time") }.compactMap { $0.split(separator: " ").last.flatMap { Int64($0) } }
+        #expect(times.count == (isSet ? 1 : 0))
+        #expect(times.allSatisfy { (before - 1000)...(after + 1000) ~= $0 })
+    }
 }
