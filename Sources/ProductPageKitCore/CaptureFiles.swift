@@ -15,8 +15,8 @@ public protocol CaptureFiles: Sendable {
     /// What the app gets for `request` in place of the file its path names,
     /// or nil for that file: a server's API, whose answers a path alone
     /// does not tell apart, or one of the files under another path. Asked
-    /// before the files are looked up, for every GET and HEAD. Nil unless a
-    /// project answers.
+    /// before the files are looked up, for every request; only a GET or
+    /// HEAD falls through to the files. Nil unless a project answers.
     func answer(_ request: CaptureFileRequest) -> CaptureFileAnswer?
 }
 
@@ -26,15 +26,21 @@ extension CaptureFiles {
 
 /// A request the app makes of its capture files.
 public struct CaptureFileRequest: Sendable, Equatable {
+    /// `GET`, `HEAD`, `POST` and the like.
+    public let method: String
     /// Decoded, from its leading slash and without the query:
     /// `/player_api.php`.
     public let path: String
     /// The query's items, decoded, in their order.
     public let query: [URLQueryItem]
+    /// What a `POST` or `PUT` sends; empty for a `GET`.
+    public let body: Data
 
-    public init(path: String, query: [URLQueryItem] = []) {
+    public init(method: String = "GET", path: String, query: [URLQueryItem] = [], body: Data = Data()) {
+        self.method = method
         self.path = path
         self.query = query
+        self.body = body
     }
 
     /// The first value the query gives `name`, or nil when it gives none.

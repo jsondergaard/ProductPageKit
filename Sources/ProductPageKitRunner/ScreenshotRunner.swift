@@ -206,17 +206,20 @@ public struct ScreenshotRunner: Sendable {
     /// What `files`, prepared in `directory`, answer `request` with: the
     /// project's own answer, else the file its path names.
     static func response(to request: HTTPServer.Request, from files: any CaptureFiles, in directory: URL) -> HTTPServer.Response {
-        guard request.method == "GET" || request.method == "HEAD" else { return .error(404, "no such file") }
         let path = request.route.removingPercentEncoding ?? ""
-        let asked = CaptureFileRequest(path: path, query: URLComponents(string: request.path)?.queryItems ?? [])
+        let asked = CaptureFileRequest(method: request.method, path: path, query: URLComponents(string: request.path)?.queryItems ?? [],
+                                       body: request.body)
+        let reads = request.method == "GET" || request.method == "HEAD"
         let name: String
         switch files.answer(asked) {
         case .data(let data, let contentType)?:
             return HTTPServer.Response(status: 200, contentType: contentType, body: data)
-        case .file(let file)?:
+        case .file(let file)? where reads:
             name = file
-        case nil:
+        case nil where reads:
             name = String(path.dropFirst())
+        default:
+            return .error(404, "no such file")
         }
         guard files.names.contains(name) else { return .error(404, "no such file") }
         let type = name.hasSuffix(".mp4") || name.hasSuffix(".m4v") ? "video/mp4" : "application/octet-stream"

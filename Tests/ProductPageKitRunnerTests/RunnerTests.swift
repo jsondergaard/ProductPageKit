@@ -871,6 +871,7 @@ import Testing
             if request.path == "/api.php" {
                 return .data(Data("{\"action\":\"\(request["action"] ?? "")\"}".utf8), contentType: "application/json")
             }
+            if request.path == "/lookup", request.method == "POST" { return .data(request.body, contentType: "application/json") }
             if request.path.hasPrefix("/movie/") { return .file(request.path.hasSuffix(".mp4") ? "film.mp4" : "secret.txt") }
             return nil
         }
@@ -889,8 +890,9 @@ import Testing
         return directory
     }
 
-    private func response(_ path: String, from files: any CaptureFiles, in directory: URL, method: String = "GET") -> HTTPServer.Response {
-        ScreenshotRunner.response(to: HTTPServer.Request(method: method, path: path, headers: [:], body: Data()), from: files, in: directory)
+    private func response(_ path: String, from files: any CaptureFiles, in directory: URL, method: String = "GET", body: Data = Data())
+        -> HTTPServer.Response {
+        ScreenshotRunner.response(to: HTTPServer.Request(method: method, path: path, headers: [:], body: body), from: files, in: directory)
     }
 
     @Test func theProjectAnswersByPathAndQuery() throws {
@@ -899,6 +901,16 @@ import Testing
         #expect(answer.status == 200)
         #expect(answer.contentType == "application/json")
         #expect(answer.body == .data(Data(#"{"action":"get_list"}"#.utf8)))
+    }
+
+    @Test func theProjectAnswersAPostByItsBody() throws {
+        let directory = try directory()
+        let body = Data(#"{"titles":["Dune"]}"#.utf8)
+        let answer = response("/lookup", from: API(), in: directory, method: "POST", body: body)
+        #expect(answer.status == 200)
+        #expect(answer.body == .data(body))
+        // A POST the project does not answer never falls through to a file.
+        #expect(response("/movie/u/p/12.mp4", from: API(), in: directory, method: "POST").status == 404)
     }
 
     @Test func anAnswerCanServeOneOfTheFilesUnderAnotherPath() throws {

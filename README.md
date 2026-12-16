@@ -328,10 +328,10 @@ film its player plays, prepared once into the cache and served at
 A path names a file, and its query is ignored.
 
 An app that reads a server's API, whose answers one path and a query tell
-apart, gets them from `answer(_:)`, which is asked first for every request.
-It answers with bytes, or with one of the files under another path, served
-whole or in the range asked for; nil falls through to the file the path
-names.
+apart, gets them from `answer(_:)`, which is asked first for every request,
+with its method and, for a `POST`, its body. It answers with bytes, or with
+one of the files under another path, served whole or in the range asked for;
+nil falls through to the file the path names, for a `GET` or `HEAD` alone.
 
 ```swift
 struct DemoMedia: CaptureFiles {
