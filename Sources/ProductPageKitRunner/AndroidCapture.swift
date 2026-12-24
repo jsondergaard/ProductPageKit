@@ -162,7 +162,7 @@ extension ScreenshotRunner {
         let deadline = ContinuousClock.now + AndroidScene.readyTimeout
         while ContinuousClock.now < deadline {
             let logged = try await connection.adb(["logcat", "-d", "-v", "raw", "-s", "\(AndroidScene.logTag):I"])
-            for line in logged.split(separator: "\n") {
+            for line in logged.split(whereSeparator: \.isNewline) {
                 if let rects = try AndroidScene.readiness(line, of: subject) { return rects }
             }
             if (try? await connection.shell("pidof \(app.applicationID)"))?.isEmpty ?? true {

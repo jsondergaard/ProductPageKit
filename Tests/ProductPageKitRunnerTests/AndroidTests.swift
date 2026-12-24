@@ -135,10 +135,7 @@ struct GraphicFrames: FrameTheme {
     @Test func theSDKIsFoundWhereTheEnvironmentSays() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "sdk-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
-        try FileManager.default.createDirectory(at: root.appending(path: "platform-tools"), withIntermediateDirectories: true)
-        let adb = root.appending(path: "platform-tools/adb")
-        try Data("#!/bin/sh\n".utf8).write(to: adb)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: adb.path)
+        let adb = try tool("platform-tools/adb", in: root, script: "")
         let sdk = try AndroidSDK.locate(environment: ["ANDROID_HOME": root.path])
         #expect(sdk.adb == adb.path)
         #expect(sdk.emulator == root.appending(path: "emulator/emulator").path)
@@ -150,16 +147,12 @@ struct GraphicFrames: FrameTheme {
     func anEmulatorTakesTheMacsTime(serial: String, isSet: Bool) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "adb-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let adb = root.appending(path: "adb"), calls = root.appending(path: "calls")
-        let script = """
-            #!/bin/sh
+        let calls = root.appending(path: "calls")
+        let adb = try tool("adb", in: root, script: """
             echo "$*" >> \(calls.path)
             [ "$1" = devices ] && printf 'List of devices attached\\n\(serial)\\tdevice\\n'
             exit 0
-            """
-        try Data(script.utf8).write(to: adb)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: adb.path)
+            """)
 
         let before = Int64(Date.now.timeIntervalSince1970 * 1000)
         _ = try await AndroidConnection.open(.device(serial), sdk: AndroidSDK(adb: adb.path, emulator: ""), log: root.appending(path: "log"))
@@ -169,5 +162,39 @@ struct GraphicFrames: FrameTheme {
             .filter { $0.contains("cmd alarm set-time") }.compactMap { $0.split(separator: " ").last.flatMap { Int64($0) } }
         #expect(times.count == (isSet ? 1 : 0))
         #expect(times.allSatisfy { (before - 1000)...(after + 1000) ~= $0 })
+    }
+
+    /// An AVD that is running is used rather than booted again, whichever
+    /// way the tools end their lines.
+    @Test(arguments: ["\\n", "\\r\\n"])
+    func aRunningEmulatorIsFoundByItsAVD(newline: String) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "sdk-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let adb = try tool("adb", in: root, script: """
+            case "$*" in
+              devices) printf 'List of devices attached\(newline)emulator-5554\\tdevice\(newline)emulator-5556\\tdevice\(newline)R58N12345\\toffline\(newline)' ;;
+              '-s emulator-5554 emu avd name') printf 'tv\(newline)OK\(newline)' ;;
+              '-s emulator-5556 emu avd name') printf 'phone\(newline)OK\(newline)' ;;
+            esac
+            """)
+        let emulator = try tool("emulator", in: root, script: "printf 'INFO    | Storing crashdata\(newline)phone\(newline)tv\(newline)'")
+        let sdk = AndroidSDK(adb: adb.path, emulator: emulator.path)
+
+        #expect(try await sdk.online() == ["emulator-5554", "emulator-5556"])
+        #expect(try await sdk.running(avd: "phone") == "emulator-5556")
+        #expect(try await sdk.running(avd: "OK") == nil)
+        #expect(try await sdk.avds() == ["phone", "tv"])
+        let connection = try await AndroidConnection.open(.emulator("phone"), sdk: sdk, log: root.appending(path: "log"))
+        #expect(connection.serial == "emulator-5556")
+    }
+
+    /// Writes a shell script at `path` in `root` that stands in for one of
+    /// the SDK's tools.
+    private func tool(_ path: String, in root: URL, script: String) throws -> URL {
+        let file = root.appending(path: path)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("#!/bin/sh\n\(script)\n".utf8).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        return file
     }
 }

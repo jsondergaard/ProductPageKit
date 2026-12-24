@@ -25,19 +25,19 @@ struct AndroidSDK: Sendable {
 
     /// The serials of the devices and emulators adb has online.
     func online() async throws -> [String] {
-        try await adb(["devices"]).split(separator: "\n").dropFirst().compactMap { line in
+        try await adb(["devices"]).split(whereSeparator: \.isNewline).dropFirst().compactMap { line in
             let parts = line.split(whereSeparator: \.isWhitespace)
             return parts.count == 2 && parts[1] == "device" ? String(parts[0]) : nil
         }
     }
 
-    /// The emulator of AVD `name` that is running, if one is.
+    /// The emulator of AVD `name` that is running, if one is. The emulator's
+    /// console ends its lines with CRLF, which Swift reads as one character
+    /// that is not "\n".
     func running(avd name: String) async throws -> String? {
         for serial in try await online() where serial.hasPrefix("emulator-") {
             let answer = try? await adb(["-s", serial, "emu", "avd", "name"])
-            if answer?.split(separator: "\n").first.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }) == name {
-                return serial
-            }
+            if let line = answer?.split(whereSeparator: \.isNewline).first, line == name { return serial }
         }
         return nil
     }
@@ -45,7 +45,7 @@ struct AndroidSDK: Sendable {
     /// The AVDs the emulator can boot.
     func avds() async throws -> [String] {
         String(decoding: try await Shell.run(emulator, ["-list-avds"]), as: UTF8.self)
-            .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.hasPrefix("INFO") }
+            .split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.hasPrefix("INFO") }
     }
 }
 
