@@ -415,12 +415,12 @@ The runner then takes frames with `screencap` until two in a row match, as
 on a simulator. The app runs in each locale's `app` language, set for the
 app alone with `cmd locale set-app-locales` (Android 13 or later), in the
 project's appearance and the font scale nearest its text size. Demo mode
-shows 9:41, or the run's start, with a full battery and signal and no
-notifications. The device's night mode, font scale and demo mode are put
-back when the run ends. An Android platform runs no tests. The ledger keeps
-a capture while the APK's bytes, the device's build, screen size and
-density, and the project's settings are the ones it was taken from. The
-project's capture files reach the app at `127.0.0.1:<port>` through
+shows 9:41, or the run's start, with full Wi-Fi and battery, no mobile
+signal and no notifications. The device's night mode, font scale and demo
+mode are put back when the run ends. An Android platform runs no tests. The
+ledger keeps a capture while the APK's bytes, the device's build, screen
+size and density, and the project's settings are the ones it was taken from.
+The project's capture files reach the app at `127.0.0.1:<port>` through
 `adb reverse`.
 
 Code that runs at launch reads `Scene.director.launchScene`; anything else

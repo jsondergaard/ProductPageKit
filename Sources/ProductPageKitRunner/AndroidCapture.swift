@@ -6,8 +6,9 @@ import ProductPageKitCore
 /// runner starts the app's activity afresh with what to show in extras, and
 /// the app logs that it is ready, with the rects of what it marked.
 enum AndroidScene {
-    /// Bumped when the agreement changes, which takes every capture again.
-    static let contract = "android scene 2"
+    /// Bumped when the agreement, or what a run sets on the device, changes,
+    /// which takes every capture again.
+    static let contract = "android scene 3"
     static let sceneExtra = "productPageScene"
     static let variantExtra = "productPageVariant"
     static let componentExtra = "productPageComponent"

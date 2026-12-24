@@ -124,7 +124,8 @@ struct GraphicFrames: FrameTheme {
         }
         #expect(stamp(AndroidScene.contract, "a") == stamp(AndroidScene.contract, "a"))
         #expect(stamp(AndroidScene.contract, "a") != stamp(AndroidScene.contract, "b"))
-        #expect(stamp(AndroidScene.contract, "a") != stamp("android scene 0", "a"))
+        // The contract before the status bar went to Wi-Fi alone.
+        #expect(stamp(AndroidScene.contract, "a") != stamp("android scene 2", "a"))
 
         let apk = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).apk")
         try Data("apk".utf8).write(to: apk)
@@ -162,6 +163,32 @@ struct GraphicFrames: FrameTheme {
             .filter { $0.contains("cmd alarm set-time") }.compactMap { $0.split(separator: " ").last.flatMap { Int64($0) } }
         #expect(times.count == (isSet ? 1 : 0))
         #expect(times.allSatisfy { (before - 1000)...(after + 1000) ~= $0 })
+    }
+
+    /// Demo mode's status bar shows the clock, full Wi-Fi and battery, and
+    /// neither a mobile signal nor notifications.
+    @Test func theStageShowsWiFiAndBatteryAlone() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "adb-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let calls = root.appending(path: "calls")
+        let adb = try tool("adb", in: root, script: """
+            echo "$*" >> \(calls.path)
+            [ "$1" = devices ] && printf 'List of devices attached\\nR58N12345\\tdevice\\n'
+            exit 0
+            """)
+        let connection = try await AndroidConnection.open(.device("R58N12345"), sdk: AndroidSDK(adb: adb.path, emulator: ""),
+                                                          log: root.appending(path: "log"))
+
+        _ = try await AndroidStage.prepare(connection, apk: root.appending(path: "app.apk"), project: example(), clock: "0941",
+                                           filesPort: nil)
+
+        let broadcast = "-s R58N12345 shell am broadcast -a com.android.systemui.demo -e command "
+        let commands = try String(contentsOf: calls, encoding: .utf8).split(separator: "\n")
+            .filter { $0.hasPrefix(broadcast) }.map { String($0.dropFirst(broadcast.count)) }
+        #expect(commands == [
+            "enter", "clock -e hhmm 0941", "battery -e level 100 -e plugged false",
+            "network -e wifi show -e level 4 -e fully true", "network -e mobile hide", "notifications -e visible false",
+        ])
     }
 
     /// An AVD that is running is used rather than booted again, whichever

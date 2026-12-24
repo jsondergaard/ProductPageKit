@@ -178,7 +178,7 @@ struct AndroidConnection: Sendable {
 
 /// What a run sets on an Android emulator or device before it captures, and
 /// puts back after: the app installed, demo mode's status bar at the clock
-/// the run shows with a full battery and signal and no notifications, the
+/// the run shows with full Wi-Fi and battery and no notifications, the
 /// appearance and the font scale.
 struct AndroidStage: Sendable {
     let connection: AndroidConnection
@@ -196,7 +196,9 @@ struct AndroidStage: Sendable {
         _ = try await connection.shell("settings put system font_scale \(project.contentSize.androidFontScale)")
         _ = try await connection.shell("settings put global sysui_demo_allowed 1")
         for command in ["enter", "clock -e hhmm \(clock)", "battery -e level 100 -e plugged false",
-                        "network -e wifi show -e level 4 -e mobile show -e datatype none -e level 4",
+                        // Wi-Fi not marked fully connected draws a "!", and
+                        // Android 16 draws "3G" by a mobile signal.
+                        "network -e wifi show -e level 4 -e fully true", "network -e mobile hide",
                         "notifications -e visible false"] {
             _ = try await connection.shell("am broadcast -a com.android.systemui.demo -e command \(command)")
         }
