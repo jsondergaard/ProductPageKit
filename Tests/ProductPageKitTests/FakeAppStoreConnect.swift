@@ -61,6 +61,10 @@ final class FakeAppStoreConnect: ClientTransport, @unchecked Sendable {
 
     func resource(_ id: String) -> Resource? { lock.withLock { resources[id] } }
 
+    func localizations(ofVersion id: String) -> [Resource] {
+        all("appStoreVersionLocalizations").filter { $0.relationships["appStoreVersion"]?.id == id }
+    }
+
     func screenshots(inSet id: String) -> [Resource] {
         lock.withLock { (setOrder[id] ?? []).compactMap { resources[$0] } }
     }
@@ -111,7 +115,7 @@ final class FakeAppStoreConnect: ClientTransport, @unchecked Sendable {
 
     func assign(_ keywords: [String], to localization: String) { lock.withLock { assigned[localization] = keywords } }
 
-    /// An app with an editable iOS version, a Mac version on sale, an asset
+    /// An app with an editable first iOS version, a Mac version on sale, an asset
     /// library, and three territories with two price tiers each.
     static func seeded(bundleID: String = "com.example.app") -> FakeAppStoreConnect {
         let fake = FakeAppStoreConnect()
@@ -423,6 +427,10 @@ final class FakeAppStoreConnect: ClientTransport, @unchecked Sendable {
                                           "detail": "\(locale) already exists."]]])
             }
         }
+        if type == "appStoreVersionLocalizations",
+           let refusal = refuseWhatsNew(attributes, version: relationships["appStoreVersion"]?.id) {
+            return refusal
+        }
         if type == "subscriptionPrices", let refusal = refusePrice(attributes, subscription: relationships["subscription"]?.id) {
             return refusal
         }
@@ -577,6 +585,21 @@ final class FakeAppStoreConnect: ClientTransport, @unchecked Sendable {
 
     private static let productLocalizations: Set<String> = ["subscriptionLocalizations", "inAppPurchaseLocalizations"]
 
+    /// What's New is refused, and the rest of the request with it, until a
+    /// version has been released on the platform.
+    private func refuseWhatsNew(_ attributes: [String: Any], version: String?) -> (Int, Any?)? {
+        guard attributes["whatsNew"] != nil, let version = version.flatMap({ resources[$0] }) else { return nil }
+        let released = resources.values.contains {
+            $0.type == "appStoreVersions" && $0.relationships["app"]?.id == version.relationships["app"]?.id
+                && $0.attributes["platform"] as? String == version.attributes["platform"] as? String
+                && $0.attributes["appStoreState"] as? String == "READY_FOR_SALE"
+        }
+        guard !released else { return nil }
+        return (409, ["errors": [["status": "409", "code": "STATE_ERROR",
+                                  "title": "The request cannot be fulfilled because of the state of another resource.",
+                                  "detail": "Attribute 'whatsNew' cannot be edited at this time"]]])
+    }
+
     /// Once App Review approves a subscription its initial price is set, and
     /// a price is a change from a later day.
     private func refusePrice(_ attributes: [String: Any], subscription: String?) -> (Int, Any?)? {
@@ -627,7 +650,12 @@ final class FakeAppStoreConnect: ClientTransport, @unchecked Sendable {
                                       "title": "The provided entity contains a field that can not be modified in the current state",
                                       "detail": "Cannot edit \(resource.type) when it is in ACTIVE state"]]])
         }
-        for (key, value) in data["attributes"] as? [String: Any] ?? [:] { resource.attributes[key] = value }
+        let changes = data["attributes"] as? [String: Any] ?? [:]
+        if resource.type == "appStoreVersionLocalizations",
+           let refusal = refuseWhatsNew(changes, version: resource.relationships["appStoreVersion"]?.id) {
+            return refusal
+        }
+        for (key, value) in changes { resource.attributes[key] = value }
         if resource.attributes["uploaded"] as? Bool == true {
             resource.attributes.removeValue(forKey: "uploaded")
             resource.attributes.removeValue(forKey: "uploadOperations")

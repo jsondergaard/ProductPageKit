@@ -144,6 +144,7 @@ struct ReviewServer {
     }
 
     @Test func comparesWithAppStoreConnect() async throws {
+        fixture.fake.addLiveIOSVersion(sets: [:])
         try await Commands.pushMetadata(fixture.session, locales: "", platforms: "ios", options: apply)
         try fixture.updateCopy { $0.set("Example Pro", field: .name, locale: fixture.en) }
         let (status, data) = try await request("GET", "/api/live")

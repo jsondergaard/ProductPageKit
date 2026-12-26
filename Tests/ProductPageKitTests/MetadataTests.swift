@@ -11,6 +11,7 @@ let dryRun = try! WriteOptions.parse(["--dry-run"])
 @Suite struct MetadataTests {
     @Test func pushWritesEveryFieldThenFindsNothingToChange() async throws {
         let fixture = try Fixture()
+        fixture.fake.addLiveIOSVersion(sets: [:])
         fixture.fake.add("appInfoLocalizations", ["locale": "en-US", "name": "Old name", "subtitle": "Old"],
                          relationships: ["appInfo": ("appInfos", "info")])
         fixture.fake.add("appStoreVersionLocalizations", ["locale": "en-US", "keywords": "old"],
@@ -25,7 +26,7 @@ let dryRun = try! WriteOptions.parse(["--dry-run"])
 
         // Adding Danish to the app made App Store Connect add it to the
         // version, so the planned create collided and updated that instead.
-        let versions = fixture.fake.all("appStoreVersionLocalizations")
+        let versions = fixture.fake.localizations(ofVersion: "ios")
         #expect(versions.count == 2)
         let danish = try #require(versions.first { $0.attributes["locale"] as? String == "da" })
         #expect(danish.attributes["keywords"] as? String == "push,personsøger")
@@ -52,6 +53,62 @@ let dryRun = try! WriteOptions.parse(["--dry-run"])
         try await Commands.pushMetadata(second.session, locales: "", platforms: "", options: apply)
         #expect(second.console.output.contains("Nothing to change."))
         #expect(fixture.fake.writes.isEmpty)
+    }
+
+    /// App Store Connect refuses What's New on a platform's first version, and
+    /// the rest of the locale's text with it.
+    @Test func aFirstVersionGetsItsTextWithoutWhatsNew() async throws {
+        let fixture = try Fixture()
+        for (locale, id) in [("en-US", "info-en"), ("da", "info-da")] {
+            fixture.fake.add("appInfoLocalizations", id: id, ["locale": locale], relationships: ["appInfo": ("appInfos", "info")])
+        }
+        fixture.fake.add("appStoreVersionLocalizations", ["locale": "en-US", "keywords": "old"],
+                         relationships: ["appStoreVersion": ("appStoreVersions", "ios")])
+
+        try await Commands.pushMetadata(fixture.session, locales: "", platforms: "ios", options: apply)
+
+        // English was updated and Danish created.
+        #expect(fixture.console.output.contains("update  iOS 1.2 · en-US"))
+        #expect(fixture.console.output.contains("create  iOS 1.2 · da"))
+        let localizations = fixture.fake.localizations(ofVersion: "ios")
+        #expect(localizations.map { $0.attributes["keywords"] as? String } == ["push,pager", "push,personsøger"])
+        #expect(localizations.map { $0.attributes["promotionalText"] as? String } == ["New in 1.2.", "Nyt i 1.2."])
+        #expect(localizations.allSatisfy { $0.attributes["whatsNew"] == nil })
+        #expect(!fixture.console.output.contains("whatsNew"))
+
+        let second = try fixture.again()
+        try await Commands.pushMetadata(second.session, locales: "", platforms: "ios", options: apply)
+        #expect(second.console.output.contains("Nothing to change."))
+    }
+
+    /// Both platforms' 1.2 share one What's New, and only the Mac app has
+    /// been released.
+    @Test func whatsNewGoesOnlyToThePlatformThatHasBeenReleased() async throws {
+        let fixture = try Fixture()
+        fixture.fake.add("appStoreVersions", id: "mac-new", ["platform": "MAC_OS", "versionString": "1.2", "appStoreState": "PREPARE_FOR_SUBMISSION"],
+                         relationships: ["app": ("apps", "app")])
+
+        try await Commands.pushMetadata(fixture.session, locales: "", platforms: "", options: apply)
+
+        let mac = fixture.fake.localizations(ofVersion: "mac-new")
+        #expect(mac.map { $0.attributes["whatsNew"] as? String } == ["Faster.", "Hurtigere."])
+        let iOS = fixture.fake.localizations(ofVersion: "ios")
+        #expect(iOS.map { $0.attributes["description"] as? String }
+            == ["Terms: https://example.com/terms", "Vilkår: https://example.com/terms"])
+        #expect(iOS.allSatisfy { $0.attributes["whatsNew"] == nil })
+    }
+
+    @Test func missingWhatsNewIsWarnedAboutOnlyOnAnUpdate() async throws {
+        let fixture = try Fixture()
+        try fixture.updateCopy { $0.catalog.strings["whatsNew.1.2"] = nil }
+        let warning = "warning: iOS 1.2 has no What's New in AppStore.xcstrings"
+        try await Commands.pushMetadata(fixture.session, locales: "", platforms: "ios", options: dryRun)
+        #expect(!fixture.console.output.contains(warning))
+
+        fixture.fake.addLiveIOSVersion(sets: [:])
+        let update = try fixture.again()
+        try await Commands.pushMetadata(update.session, locales: "", platforms: "ios", options: dryRun)
+        #expect(update.console.output.contains(warning))
     }
 
     @Test func aDryRunPrintsThePlanAndWritesNothing() async throws {

@@ -141,6 +141,26 @@ func credentials() -> Credentials {
         #expect(transport.sent[0].request.path?.contains("cursor") == false)
     }
 
+    /// The released version can be on a later page than the editable one, and
+    /// counts for its own platform alone.
+    @Test(arguments: [
+        ("READY_FOR_SALE", false), ("REPLACED_WITH_NEW_VERSION", false), ("REMOVED_FROM_SALE", false),
+        ("DEVELOPER_REMOVED_FROM_SALE", false), ("REJECTED", true), ("PENDING_DEVELOPER_RELEASE", true),
+    ])
+    func aVersionIsFirstUntilOneIsReleasedOnItsPlatform(olderState: String, isFirst: Bool) async throws {
+        func version(_ id: String, _ platform: String, _ state: String) -> String {
+            #"{"type": "appStoreVersions", "id": "\#(id)", "attributes": {"platform": "\#(platform)", "versionString": "1.0", "appStoreState": "\#(state)"}}"#
+        }
+        let transport = ScriptedTransport([
+            (200, #"{"data": [\#(version("mac", "MAC_OS", "PREPARE_FOR_SUBMISSION")), \#(version("ios", "IOS", "PREPARE_FOR_SUBMISSION"))], "#
+                + #""links": {"self": "x", "next": "https://api.appstoreconnect.apple.com/v1/apps/a/appStoreVersions?cursor=Mg"}}"#),
+            (200, #"{"data": [\#(version("mac-old", "MAC_OS", olderState))], "links": {"self": "x"}}"#),
+        ])
+        let editable = try await AppStoreConnect(credentials: credentials(), transport: transport).editableVersions(appID: "a")
+        #expect(editable[.macOS]?.isFirst == isFirst)
+        #expect(editable[.iOS]?.isFirst == true)
+    }
+
     /// App Store Connect writes dates with fractional seconds and without.
     @Test func readsDatesWithAndWithoutFractionalSeconds() async throws {
         func placement(_ id: String, created: String) -> String {

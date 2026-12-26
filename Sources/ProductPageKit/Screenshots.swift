@@ -309,7 +309,7 @@ struct ScreenshotsPlanner {
                 } else {
                     // App Store Connect shows a bare locale empty and refuses
                     // to submit it, so a new one gets its copy.
-                    let text = copy.versionText(locale, version: version.versionString, creating: true)
+                    let text = copy.versionText(locale, version: version, creating: true)
                     localization = .planned(localizationKey)
                     creation.add(Change(action: .create, subject: localizationKey, fields: text.fieldChanges(from: nil),
                                         creates: localizationKey) { run in

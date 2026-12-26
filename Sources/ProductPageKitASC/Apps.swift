@@ -42,9 +42,15 @@ public struct AppVersion: Equatable, Sendable {
     public let versionString: String
     public let state: String
     public let copyright: String?
+    /// Whether no version has ever been released on its platform. App Store
+    /// Connect refuses What's New on such a version.
+    public internal(set) var isFirst = false
 
     /// Whether App Store Connect still takes metadata changes on it.
     public var isEditable: Bool { AppStoreConnect.editableStates.contains(state) }
+
+    /// Whether it is or has been on the App Store.
+    var wasReleased: Bool { AppStoreConnect.releasedStates.contains(state) }
 }
 
 public struct AppNotFound: Error, CustomStringConvertible {
@@ -57,6 +63,11 @@ extension AppStoreConnect {
     public static let editableStates: Set<String> = [
         "PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED",
         "METADATA_REJECTED", "WAITING_FOR_REVIEW", "INVALID_BINARY",
+    ]
+
+    /// States of a version that is, or once was, on the App Store.
+    static let releasedStates: Set<String> = [
+        "READY_FOR_SALE", "REPLACED_WITH_NEW_VERSION", "REMOVED_FROM_SALE", "DEVELOPER_REMOVED_FROM_SALE",
     ]
 
     public func app(bundleID: String) async throws -> App {
@@ -103,7 +114,7 @@ extension AppStoreConnect {
 
     /// Every version of the app, newest first.
     public func versions(appID: String) async throws -> [AppVersion] {
-        try await all { cursor in
+        var versions: [AppVersion] = try await all { cursor in
             let page = try await client.appsAppStoreVersionsGetToManyRelated(.init(path: .init(id: appID), query: .init(limit: 50, cursor: cursor))).ok.body.json
             return (page.data.compactMap { version in
                 let attributes = version.attributes
@@ -112,6 +123,9 @@ extension AppStoreConnect {
                                   state: attributes?.appStoreState ?? "", copyright: attributes?.copyright)
             }, page.links.next)
         }
+        let released = Set(versions.filter(\.wasReleased).map(\.platform))
+        for index in versions.indices { versions[index].isFirst = !released.contains(versions[index].platform) }
+        return versions
     }
 
     /// The newest editable version on each App Store platform.

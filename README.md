@@ -206,7 +206,7 @@ Outside a terminal, no arguments prints the help.
 | `pages push` | Frames, then makes each custom product page match: promotional text, keywords and screenshots. Never submits. |
 | `experiments push` | Frames, then makes each experiment hold its treatments' screenshots in every locale on iPhone and iPad. Never starts or submits. |
 | `metadata check` | Checks the copy against Apple's limits and the configuration. No network. |
-| `metadata push` | Makes the editable versions' text match the catalog. |
+| `metadata push` | Makes the editable versions' text match the catalog. A platform's first version gets no What's New, which App Store Connect takes only once a version has been released there. |
 | `metadata pull` | Writes App Store Connect's text into the catalog, What's New for every version included. |
 | `release new <version>` | Adds What's New for a version, empty in every locale. |
 | `review` | Opens the copy, screenshots and videos in the browser for reviewing and editing. |

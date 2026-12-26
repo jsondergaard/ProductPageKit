@@ -61,6 +61,18 @@ import ProductPageKitTestSupport
         #expect(fixture.console.output.hasSuffix("Nothing to change."))
     }
 
+    /// A locale the push adds gets its copy, What's New included only once
+    /// the platform has a released version.
+    @Test(arguments: [false, true]) func aNewLocalizationGetsWhatsNewOnlyOnAnUpdate(released: Bool) async throws {
+        let fixture = try Fixture()
+        if released { fixture.fake.addLiveIOSVersion(sets: [:]) }
+        try fixture.writeCaptures()
+        try await push(fixture)
+        let localization = try #require(fixture.fake.localizations(ofVersion: "ios").first)
+        #expect(localization.attributes["keywords"] as? String == "push,pager")
+        #expect(localization.attributes["whatsNew"] as? String == (released ? "Faster." : nil))
+    }
+
     @Test func onlyAChangedCaptureIsUploaded() async throws {
         let fixture = try Fixture()
         try fixture.writeCaptures()

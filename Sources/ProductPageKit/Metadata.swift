@@ -5,13 +5,14 @@ import ProductPageKitCore
 extension StoreCopy {
     /// What a version localization should hold. A new localization also gets
     /// the fallback keywords when the locale has none, so it never goes live
-    /// without any.
-    func versionText(_ locale: StoreLocale, version: String, creating: Bool) -> VersionText {
+    /// without any. A platform's first version gets no What's New, which App
+    /// Store Connect refuses along with the rest of the request.
+    func versionText(_ locale: StoreLocale, version: AppVersion, creating: Bool) -> VersionText {
         var text = VersionText()
         text.description = value(.description, locale: locale)
         text.keywords = creating ? keywords(locale: locale) : value(.keywords, locale: locale)
         text.promotionalText = value(.promotionalText, locale: locale)
-        text.whatsNew = value(.whatsNew(version), locale: locale)
+        if !version.isFirst { text.whatsNew = value(.whatsNew(version.versionString), locale: locale) }
         text.marketingURL = project.metadata.urls.marketing
         text.supportURL = project.metadata.urls.support
         return text
@@ -90,7 +91,7 @@ struct MetadataPlanner {
                 try await run.asc.updateCopyright(versionID: version.id, copyright)
             })
         }
-        if copy.catalog.strings[Field.whatsNew(version.versionString).key] == nil {
+        if !version.isFirst, copy.catalog.strings[Field.whatsNew(version.versionString).key] == nil {
             plan.warn("\(label) has no What's New in \(project.metadata.catalog)")
         }
 
@@ -100,13 +101,13 @@ struct MetadataPlanner {
         for locale in locales {
             let subject = "\(label) · \(locale.store)"
             if let existing = live[locale.store] {
-                let changes = copy.versionText(locale, version: version.versionString, creating: false).changes(from: existing.text)
+                let changes = copy.versionText(locale, version: version, creating: false).changes(from: existing.text)
                 guard !changes.isEmpty else { continue }
                 plan.add(Change(action: .update, subject: subject, fields: changes.fieldChanges(from: existing.text)) { run in
                     try await run.asc.updateVersionLocalization(id: existing.id, changes)
                 })
             } else {
-                let wanted = copy.versionText(locale, version: version.versionString, creating: true)
+                let wanted = copy.versionText(locale, version: version, creating: true)
                 plan.add(Change(action: .create, subject: subject, fields: wanted.fieldChanges(from: nil)) { run in
                     try await Self.createVersionLocalization(run.asc, versionID: version.id, locale: locale.store, text: wanted)
                 })
