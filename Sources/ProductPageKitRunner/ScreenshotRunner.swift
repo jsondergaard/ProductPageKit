@@ -240,7 +240,7 @@ public struct ScreenshotRunner: Sendable {
                                   os: runtime.platform)
             case .window:
                 self = .mac
-            case .android, .drawn:
+            case .android, .drawn, .like:
                 preconditionFailure("\(platform.name) is not captured on a simulator or the Mac")
             }
         }
@@ -728,9 +728,10 @@ extension Platform.Kind {
     /// capture, and the app is dark at the system's text size.
     var statusBar: StatusBar {
         switch self {
-        case .iPhone, .iPhoneDuo, .androidPhone, .androidTablet7, .androidTablet10: .time
+        case .iPhone, .iPhoneDuo, .androidPhone, .androidTablet7, .androidTablet10, .fireTablet: .time
         case .iPad: .dateAndTime
-        case .appleWatch, .appleTV, .mac, .androidTV, .wear, .featureGraphic, .tvBanner: .none
+        case .appleWatch, .appleTV, .mac, .androidTV, .wear, .featureGraphic, .tvBanner, .fireTV, .fireTVIcon, .fireTVBackground,
+             .amazonLargeIcon, .amazonSmallIcon, .amazonPromo: .none
         }
     }
 }

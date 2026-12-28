@@ -57,6 +57,9 @@ public struct Project: Sendable {
     /// The Google Play listing, which the Android platforms and graphics
     /// and the `play.` copy are published to.
     public var play: GooglePlay?
+    /// The Amazon Appstore listing, which the Fire TV, Fire tablet and
+    /// Amazon platforms and the `amazon.` copy are published to.
+    public var amazon: AmazonAppstore?
 
     public init(
         name: String,
@@ -82,7 +85,8 @@ public struct Project: Sendable {
         products: Products? = nil,
         builds: Builds? = nil,
         android: AndroidApp? = nil,
-        play: GooglePlay? = nil
+        play: GooglePlay? = nil,
+        amazon: AmazonAppstore? = nil
     ) {
         self.name = name
         self.bundleID = bundleID
@@ -108,6 +112,7 @@ public struct Project: Sendable {
         self.builds = builds
         self.android = android
         self.play = play
+        self.amazon = amazon
     }
 
     public var primaryLocale: StoreLocale { locales[0] }
@@ -124,6 +129,20 @@ public struct Project: Sendable {
     /// The configured platforms whose screenshots go to `store`.
     public func platforms(in store: Store) -> [Platform] {
         platforms.filter { $0.store == store }
+    }
+
+    /// Whether the project has a listing on `store`.
+    public func isListed(in store: Store) -> Bool {
+        switch store {
+        case .appStore: true
+        case .googlePlay: play != nil
+        case .amazonAppstore: amazon != nil
+        }
+    }
+
+    /// The locales `store` has a listing language for.
+    public func locales(in store: Store) -> [StoreLocale] {
+        locales.filter { $0.language(in: store) != nil }
     }
 
     /// The App Store platforms builds are archived for: those `builds`
@@ -169,8 +188,8 @@ public struct Project: Sendable {
     public var captionSubjects: [CaptionSubject] {
         var subjects: [CaptionSubject] = []
         if frames != nil {
-            for shot in platforms.flatMap(\.shots) where !subjects.contains(.screenshot(shot)) {
-                subjects.append(.screenshot(shot))
+            for subject in platforms.flatMap({ self.subjects(of: $0, on: [$0.kind]) }).compactMap(captionSubject) where !subjects.contains(subject) {
+                subjects.append(subject)
             }
             let listings: [any ShotListing] = customPages + experiments.flatMap(\.treatments)
             for listing in listings {
@@ -185,20 +204,41 @@ public struct Project: Sendable {
     /// page's shots on its configured platforms that take them, then each
     /// treatment's.
     public var frameSubjects: [FrameSubject] {
-        func subjects(of listing: some ShotListing, on kinds: [Platform.Kind]) -> [FrameSubject] {
-            kinds.flatMap { kind in listing.shots.map { FrameSubject($0, on: kind, list: listing.list) } }
-        }
-        return platforms.flatMap { subjects(of: $0, on: [$0.kind]) }
+        platforms.flatMap { subjects(of: $0, on: [$0.kind]) }
             + customPages.flatMap { page in
                 subjects(of: page, on: page.platforms.filter(alternatePlatforms.contains))
             }
             + experiments.flatMap(\.treatments).flatMap { subjects(of: $0, on: alternatePlatforms) }
     }
 
+    private func subjects(of listing: some ShotListing, on kinds: [Platform.Kind]) -> [FrameSubject] {
+        kinds.flatMap { kind in listing.shots.map { FrameSubject($0, on: kind, list: listing.list) } }
+    }
+
+    /// `frame` as the theme is asked for it: on the platform its own is
+    /// framed like, or on its own.
+    public func themed(_ frame: FrameSubject) -> FrameSubject {
+        guard case .like(let kind)? = platform(frame.platform)?.capture else { return frame }
+        return FrameSubject(frame.shot, on: kind, list: frame.list)
+    }
+
+    /// Whose caption `frame` shows, or nil for a graphic without words.
+    public func captionSubject(_ frame: FrameSubject) -> CaptionSubject? {
+        guard themed(frame).platform.showsCaption else { return nil }
+        return listing(frame.list, on: frame.platform)?.captionSubject(frame.shot)
+    }
+
+    /// The format `platform`'s images are written in: `output`, unless its
+    /// store takes PNG alone.
+    public func output(for platform: Platform.Kind) -> ImageFormat {
+        platform.slot?.encoding.isPNG == true ? .png : output
+    }
+
     /// What `frame` is drawn from: what the theme says, or, without one, the
     /// shot's own capture, which is then the screenshot.
     public func sources(for frame: FrameSubject) -> [FrameSource] {
-        frames?.sources(for: frame) ?? [.capture(frame.shot, on: frame.platform)]
+        let frame = themed(frame)
+        return frames?.sources(for: frame) ?? [.capture(frame.shot, on: frame.platform)]
     }
 
     /// The scenes captured on `platform`: those the frames and videos draw
@@ -317,6 +357,7 @@ public struct Project: Sendable {
             }
         }
         problems += androidProblems()
+        problems += listingProblems()
         let fileNames = Set(files?.names ?? [])
         for frame in frameSubjects {
             for source in sources(for: frame) {
@@ -324,7 +365,7 @@ public struct Project: Sendable {
                 case .capture(_, let platform), .component(_, let platform):
                     if let drawn = self.platform(platform) {
                         // Without a theme, the graphic's own problem says so.
-                        if case .drawn = drawn.capture, frames != nil {
+                        if !drawn.capture.isTaken, frames != nil {
                             problems.append("the \(frame.platform.name) \(frame.shot) screenshot draws \(source), and the \(platform.name) is drawn, not captured")
                         }
                     } else {
@@ -372,15 +413,10 @@ public struct Project: Sendable {
 }
 
 extension Project {
-    /// Problems with the Android app, the Google Play listing and the
-    /// platforms they serve.
+    /// Problems with the Android app and the platforms captured from it, and
+    /// with what a theme draws alone.
     func androidProblems() -> [String] {
         var problems: [String] = []
-        // A platform with no shots is captured for renders alone and lists nothing.
-        let playPlatforms = platforms(in: .googlePlay).filter { !$0.shots.isEmpty }
-        if play == nil, !playPlatforms.isEmpty {
-            problems.append("the \(playPlatforms.map(\.name).joined(separator: ", ")) \(playPlatforms.count == 1 ? "goes" : "go") to Google Play, and Project.play is not set")
-        }
         let captured = platforms.filter { if case .android = $0.capture { true } else { false } }
         let appless = captured.filter { androidApp(for: $0) == nil }
         if !appless.isEmpty {
@@ -398,17 +434,34 @@ extension Project {
         for platform in captured {
             if case .android(_, let app?) = platform.capture { problems += app.problems(owner: "the \(platform.name)'s app") }
         }
-        if let play {
-            if play.packageName.isEmpty { problems.append("Project.play names no package") }
-            for locale in locales where locale.playLanguage == nil {
-                problems.append("locale \(locale.code) is App Store Connect's \(locale.store), which has no Google Play language")
+        return problems
+    }
+
+    /// Problems with the Google Play and Amazon listings, and with the
+    /// platforms and locales that go to them.
+    func listingProblems() -> [String] {
+        var problems: [String] = []
+        for (store, property) in [(Store.googlePlay, "Project.play"), (.amazonAppstore, "Project.amazon")] {
+            guard isListed(in: store) else {
+                // A platform with no shots is captured for renders alone and lists nothing.
+                let platforms = platforms(in: store).filter { !$0.shots.isEmpty }
+                if !platforms.isEmpty {
+                    problems.append("the \(platforms.map(\.name).joined(separator: ", ")) \(platforms.count == 1 ? "goes" : "go") to \(store.name), and \(property) is not set")
+                }
+                continue
             }
-            let languages = locales.compactMap(\.playLanguage)
-            for language in languages.repeated {
-                let codes = locales.filter { $0.playLanguage == language }.map(\.code)
-                problems.append("locales \(codes.joined(separator: " and ")) are both Google Play's \(language)")
+            let languages = Dictionary(grouping: locales) { $0.language(in: store) }
+            // Amazon lists in few languages, and shows the default one's
+            // listing in the rest.
+            for locale in languages[nil] ?? [] where store == .googlePlay || locale == locales.first {
+                problems.append("locale \(locale.code) is App Store Connect's \(locale.store), which has no \(store.name) language")
+            }
+            for case (let language?, let locales) in languages where locales.count > 1 {
+                problems.append("locales \(locales.map(\.code).joined(separator: " and ")) are both \(store.name)'s \(language)")
             }
         }
+        if play?.packageName.isEmpty == true { problems.append("Project.play names no package") }
+        if amazon?.appID.isEmpty == true { problems.append("Project.amazon names no app") }
         return problems
     }
 
@@ -472,6 +525,17 @@ public struct GooglePlay: Sendable {
     public init(packageName: String, sendsForReview: Bool = true) {
         self.packageName = packageName
         self.sendsForReview = sendsForReview
+    }
+}
+
+/// The app's Amazon Appstore listing.
+public struct AmazonAppstore: Sendable {
+    /// The app's package name, or the App ID the Developer Console shows
+    /// under Additional information.
+    public var appID: String
+
+    public init(appID: String) {
+        self.appID = appID
     }
 }
 

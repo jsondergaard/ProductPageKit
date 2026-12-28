@@ -46,6 +46,17 @@ public struct Platform: Sendable {
         case featureGraphic = "feature"
         /// The 1280 × 720 tile Android TV's home screen shows.
         case tvBanner = "tvbanner"
+        case fireTV = "firetv"
+        /// The 1280 × 720 tile Fire TV shows the app as.
+        case fireTVIcon = "firetvicon"
+        /// The picture behind the app's page on Fire TV.
+        case fireTVBackground = "firetvbackground"
+        /// The Amazon listing's screenshots for tablets and its website.
+        case fireTablet = "firetablet"
+        case amazonLargeIcon = "amazonicon"
+        case amazonSmallIcon = "amazonsmallicon"
+        /// The 1024 × 500 image Amazon promotes the app with.
+        case amazonPromo = "amazonpromo"
 
         public var name: String {
             switch self {
@@ -62,17 +73,20 @@ public struct Platform: Sendable {
             case .wear: "Wear OS"
             case .featureGraphic: "feature graphic"
             case .tvBanner: "TV banner"
+            case .fireTV: "Fire TV"
+            case .fireTVIcon: "Fire TV icon"
+            case .fireTVBackground: "Fire TV background"
+            case .fireTablet: "Fire tablet"
+            case .amazonLargeIcon: "Amazon large icon"
+            case .amazonSmallIcon: "Amazon small icon"
+            case .amazonPromo: "Amazon promotional image"
             }
         }
 
-        public var store: Store {
-            switch self {
-            case .iPhone, .iPad, .iPhoneDuo, .appleWatch, .mac, .appleTV: .appStore
-            default: .googlePlay
-            }
-        }
+        public var store: Store { slot?.store ?? .appStore }
 
-        /// The App Store version its screenshots go on, or nil for Google Play.
+        /// The App Store version its screenshots go on, or nil for another
+        /// store.
         public var storePlatform: StorePlatform? {
             switch self {
             case .iPhone, .iPad, .iPhoneDuo, .appleWatch: .iOS
@@ -83,7 +97,7 @@ public struct Platform: Sendable {
         }
 
         /// The screenshot set App Store Connect files the screenshots under,
-        /// or nil for Google Play.
+        /// or nil for another store.
         /// iPhone is 6.9": the API tops out at `APP_IPHONE_67`, which is the
         /// slot App Store Connect labels "6.9-inch Display" and which takes
         /// 1320 × 2868. iPhone Duo's is missing from Apple's OpenAPI
@@ -102,7 +116,7 @@ public struct Platform: Sendable {
             }
         }
 
-        /// The Google Play listing's image slot, or nil for the App Store.
+        /// The Google Play listing's image slot, or nil for another store.
         public var playImageType: PlayImageType? {
             switch self {
             case .androidPhone: .phoneScreenshots
@@ -116,14 +130,42 @@ public struct Platform: Sendable {
             }
         }
 
+        /// The Amazon Appstore listing's image slot, or nil for another
+        /// store.
+        public var amazonImageType: AmazonImageType? {
+            switch self {
+            case .fireTV: .fireTVScreenshots
+            case .fireTVIcon: .fireTVIcon
+            case .fireTVBackground: .fireTVBackground
+            case .fireTablet: .tabletScreenshots
+            case .amazonLargeIcon: .largeIcon
+            case .amazonSmallIcon: .smallIcon
+            case .amazonPromo: .promotionalImage
+            default: nil
+            }
+        }
+
+        /// The listing's image slot, or nil for the App Store, whose
+        /// screenshot sets go by `displayType`.
+        public var slot: (any ImageSlot)? { playImageType ?? amazonImageType }
+
+        /// Whether a frame has words, from the catalog. The app's icons and
+        /// the picture behind its page on Fire TV have none.
+        public var showsCaption: Bool {
+            switch self {
+            case .fireTVIcon, .fireTVBackground, .amazonLargeIcon, .amazonSmallIcon: false
+            default: true
+            }
+        }
+
         /// The canvas a theme frames on: for the App Store the largest size
         /// the display type takes, which App Store Connect scales the
-        /// smaller devices from; for Google Play its slot's `canvas`.
-        public var screenshotSize: CGSize { playImageType?.canvas ?? appStoreSizes[0] }
+        /// smaller devices from; for another store its slot's `canvas`.
+        public var screenshotSize: CGSize { slot?.canvas ?? appStoreSizes[0] }
 
         /// Whether the store takes a screenshot of `size` for this platform.
         public func accepts(_ size: CGSize) -> Bool {
-            playImageType?.accepts(size) ?? appStoreSizes.contains(size)
+            slot?.accepts(size) ?? appStoreSizes.contains(size)
         }
 
         /// Every size an App Store display type takes, portrait and
@@ -148,7 +190,9 @@ public struct Platform: Sendable {
         }
 
         /// Screenshots its store takes per set.
-        public var maximumShots: Int { playImageType?.maximumImages ?? Self.appStoreShots }
+        public var maximumShots: Int { slot?.maximumImages ?? Self.appStoreShots }
+        /// The fewest its store takes in a set that has any.
+        public var minimumShots: Int { slot?.minimumImages ?? 1 }
 
         /// Screenshots an App Store set takes, a custom page's and a
         /// treatment's too.
@@ -165,10 +209,10 @@ public struct Platform: Sendable {
             case .mac: .mac
             case .appleTV: .appleTV
             case .androidPhone: .androidPhone
-            case .androidTablet7, .androidTablet10: .androidTablet
-            case .androidTV: .androidTV
+            case .androidTablet7, .androidTablet10, .fireTablet: .androidTablet
+            case .androidTV, .fireTV: .androidTV
             case .wear: .wear
-            case .featureGraphic, .tvBanner: nil
+            case .featureGraphic, .tvBanner, .fireTVIcon, .fireTVBackground, .amazonLargeIcon, .amazonSmallIcon, .amazonPromo: nil
             }
         }
     }
@@ -184,6 +228,17 @@ public struct Platform: Sendable {
         case android(AndroidDevice, app: AndroidApp?)
         /// Nothing: a graphic a theme draws from other platforms' captures.
         case drawn
+        /// Nothing: its shots are framed as the theme frames them on another
+        /// platform, from that platform's captures, at this one's size.
+        case like(Kind)
+
+        /// Whether a run takes captures of the platform.
+        public var isTaken: Bool {
+            switch self {
+            case .simulator, .window, .android: true
+            case .drawn, .like: false
+            }
+        }
     }
 
     public let kind: Kind
@@ -258,6 +313,71 @@ public struct Platform: Sendable {
         Platform(kind: .tvBanner, shots: [shot], capture: .drawn)
     }
 
+    /// Fire TV screenshots, captured on `device`.
+    public static func fireTV(_ device: AndroidDevice, shots: [Shot] = [], app: AndroidApp? = nil) -> Platform {
+        Platform(kind: .fireTV, shots: shots, capture: .android(device, app: app))
+    }
+
+    /// Fire TV screenshots framed as the theme frames `shots` on `platform`,
+    /// such as `.androidTV`, from its captures.
+    public static func fireTV(like platform: Kind, shots: [Shot]) -> Platform {
+        Platform(kind: .fireTV, shots: shots, capture: .like(platform))
+    }
+
+    /// The listing's screenshots for tablets, captured on `device`.
+    public static func fireTablet(_ device: AndroidDevice, shots: [Shot] = [], app: AndroidApp? = nil) -> Platform {
+        Platform(kind: .fireTablet, shots: shots, capture: .android(device, app: app))
+    }
+
+    /// The listing's screenshots for tablets, framed as the theme frames
+    /// `shots` on `platform`, such as `.androidTablet10`, from its captures.
+    public static func fireTablet(like platform: Kind, shots: [Shot]) -> Platform {
+        Platform(kind: .fireTablet, shots: shots, capture: .like(platform))
+    }
+
+    /// Fire TV's icon, which the theme draws as `shot` without a caption. Its
+    /// main art belongs in the 882 × 448 at its centre, which Fire TV's
+    /// badges leave clear.
+    public static func fireTVIcon(_ shot: Shot = "fireTVIcon") -> Platform {
+        Platform(kind: .fireTVIcon, shots: [shot], capture: .drawn)
+    }
+
+    /// Fire TV's icon, framed as the theme frames `shot` on `platform`, such
+    /// as `.tvBanner`, caption included.
+    public static func fireTVIcon(like platform: Kind, _ shot: Shot) -> Platform {
+        Platform(kind: .fireTVIcon, shots: [shot], capture: .like(platform))
+    }
+
+    /// Fire TV's background, which the theme draws as `shot` without a
+    /// caption. Fire TV clips and covers what is outside its 1214 × 830 safe
+    /// area, and the main subject belongs on the right.
+    public static func fireTVBackground(_ shot: Shot = "fireTVBackground") -> Platform {
+        Platform(kind: .fireTVBackground, shots: [shot], capture: .drawn)
+    }
+
+    /// The app's 512 × 512 icon, which the theme draws as `shot` without a
+    /// caption.
+    public static func amazonLargeIcon(_ shot: Shot = "amazonIcon") -> Platform {
+        Platform(kind: .amazonLargeIcon, shots: [shot], capture: .drawn)
+    }
+
+    /// The app's 114 × 114 icon, which the theme draws as `shot` without a
+    /// caption.
+    public static func amazonSmallIcon(_ shot: Shot = "amazonIcon") -> Platform {
+        Platform(kind: .amazonSmallIcon, shots: [shot], capture: .drawn)
+    }
+
+    /// Amazon's promotional image, which the theme draws as `shot`.
+    public static func amazonPromo(_ shot: Shot = "amazonPromo") -> Platform {
+        Platform(kind: .amazonPromo, shots: [shot], capture: .drawn)
+    }
+
+    /// Amazon's promotional image, framed as the theme frames `shot` on
+    /// `platform`, such as `.featureGraphic`, which is the same size.
+    public static func amazonPromo(like platform: Kind, _ shot: Shot) -> Platform {
+        Platform(kind: .amazonPromo, shots: [shot], capture: .like(platform))
+    }
+
     /// The folder its screenshots live in, and its name on the command line.
     public var id: String { kind.rawValue }
     public var name: String { kind.name }
@@ -266,6 +386,9 @@ public struct Platform: Sendable {
 
     func problems() -> [String] {
         var problems = shotProblems(owner: name, limit: kind.maximumShots, store: kind.store)
+        if !shots.isEmpty, shots.count < kind.minimumShots {
+            problems.append("\(name) lists \(counted(shots.count, "shot")), and \(kind.store.name) takes no fewer than \(kind.minimumShots)")
+        }
         if case .window(let size) = capture, !shots.isEmpty {
             if let size {
                 if size.width <= 0 || size.height <= 0 { problems.append("\(name) has an empty window size") }
@@ -324,6 +447,7 @@ extension Platform.Capture: CustomStringConvertible {
         case .window: "in a Mac window"
         case .android(let device, _): "on \(device)"
         case .drawn: "by a theme alone"
+        case .like(let kind): "as the \(kind.name) is"
         }
     }
 }

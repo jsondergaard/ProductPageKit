@@ -1,25 +1,25 @@
 public import CoreGraphics
-public import Foundation
-import ImageIO
-import UniformTypeIdentifiers
+import Foundation
 
 /// A store the product page is published to.
 public enum Store: String, CaseIterable, Sendable {
     case appStore
     case googlePlay
+    case amazonAppstore
 
     /// Who enforces its rules, as problems name it.
     public var name: String {
         switch self {
         case .appStore: "App Store Connect"
         case .googlePlay: "Google Play"
+        case .amazonAppstore: "Amazon Appstore"
         }
     }
 }
 
 /// An image slot of a Google Play listing, by the Publishing API's name for
 /// it: each is a list per language, shown in upload order.
-public enum PlayImageType: String, CaseIterable, Sendable {
+public enum PlayImageType: String, CaseIterable, ImageSlot {
     case phoneScreenshots
     case sevenInchScreenshots
     case tenInchScreenshots
@@ -28,7 +28,9 @@ public enum PlayImageType: String, CaseIterable, Sendable {
     case featureGraphic
     case tvBanner
 
-    /// Images the slot holds.
+    public var store: Store { .googlePlay }
+    public var minimumImages: Int { 1 }
+
     public var maximumImages: Int {
         switch self {
         case .featureGraphic, .tvBanner: 1
@@ -36,7 +38,6 @@ public enum PlayImageType: String, CaseIterable, Sendable {
         }
     }
 
-    /// The largest file Google Play takes, or nil where its help names none.
     public var maximumBytes: Int? {
         switch self {
         case .featureGraphic, .tvBanner: nil
@@ -44,7 +45,8 @@ public enum PlayImageType: String, CaseIterable, Sendable {
         }
     }
 
-    /// The size a theme draws it at unless it says otherwise.
+    public var encoding: ImageEncoding { .opaque }
+
     public var canvas: CGSize {
         switch self {
         case .phoneScreenshots: CGSize(width: 1080, height: 1920)
@@ -57,8 +59,7 @@ public enum PlayImageType: String, CaseIterable, Sendable {
         }
     }
 
-    /// Whether Google Play takes an image of `size` in this slot. Phone and
-    /// tablet screenshots are 16:9 or 9:16 with each side 320 to 3840
+    /// Phone and tablet screenshots are 16:9 or 9:16 with each side 320 to 3840
     /// pixels; Wear's are square, 384 to 3840; TV screenshots are 1920 × 1080
     /// or 3840 × 2160; the feature graphic is 1024 × 500 and the TV banner
     /// 1280 × 720.
@@ -80,7 +81,6 @@ public enum PlayImageType: String, CaseIterable, Sendable {
         }
     }
 
-    /// The sizes `accepts` takes, as a problem quotes them.
     public var sizeRule: String {
         switch self {
         case .phoneScreenshots, .sevenInchScreenshots, .tenInchScreenshots: "16:9 or 9:16, each side 320 to 3840 pixels"
@@ -90,63 +90,67 @@ public enum PlayImageType: String, CaseIterable, Sendable {
         case .tvBanner: "1280 × 720"
         }
     }
-
-    /// Why Google Play would refuse `image` in this slot, or nothing. It
-    /// takes PNG without alpha or JPEG, at a size `accepts`, and no larger
-    /// than `maximumBytes`.
-    public func problems(_ image: ImageFacts) -> [String] {
-        var problems: [String] = []
-        switch image.format {
-        case .png where image.hasAlpha:
-            problems.append("is a PNG with an alpha channel, and Google Play takes 24-bit PNG without one")
-        case .png, .jpeg:
-            break
-        case .other:
-            problems.append("is neither PNG nor JPEG")
-        }
-        if !accepts(image.size) {
-            problems.append("is \(Int(image.size.width)) × \(Int(image.size.height)), and Google Play takes \(sizeRule)")
-        }
-        if let maximumBytes, image.bytes > maximumBytes {
-            problems.append("is \(image.bytes >> 20) MB, and Google Play takes up to \(maximumBytes >> 20) MB")
-        }
-        return problems
-    }
 }
 
-/// What a store's rules read of an image file, without decoding its pixels.
-public struct ImageFacts: Equatable, Sendable {
-    public enum Format: Sendable {
-        case png, jpeg, other
-    }
+/// An image slot of an Amazon Appstore listing, by the App Submission API's
+/// name for it: each is a list per language, shown in upload order. The
+/// Feature Rotator's slots are left out, which only advertisers fill.
+public enum AmazonImageType: String, CaseIterable, ImageSlot {
+    case tabletScreenshots = "screenshots"
+    case largeIcon = "large-icons"
+    case smallIcon = "small-icons"
+    case promotionalImage = "promo-images"
+    case fireTVScreenshots = "firetv-screenshots"
+    case fireTVIcon = "firetv-icons"
+    case fireTVBackground = "firetv-backgrounds"
 
-    public let size: CGSize
-    public let hasAlpha: Bool
-    public let format: Format
-    public let bytes: Int
+    public var store: Store { .amazonAppstore }
 
-    public init(size: CGSize, hasAlpha: Bool, format: Format, bytes: Int) {
-        self.size = size
-        self.hasAlpha = hasAlpha
-        self.format = format
-        self.bytes = bytes
-    }
+    public var minimumImages: Int { holdsOne ? 1 : 3 }
+    public var maximumImages: Int { holdsOne ? 1 : 10 }
+    public var maximumBytes: Int? { nil }
 
-    /// The facts of the image in `data`, or nil when it is not one.
-    public init?(_ data: Data) {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let width = properties[kCGImagePropertyPixelWidth] as? Int,
-              let height = properties[kCGImagePropertyPixelHeight] as? Int
-        else { return nil }
-        let type = CGImageSourceGetType(source).map { $0 as String }
-        format = switch type {
-        case UTType.png.identifier: .png
-        case UTType.jpeg.identifier: .jpeg
-        default: .other
+    /// Whether an upload replaces the image there rather than adding to it.
+    public var holdsOne: Bool {
+        switch self {
+        case .tabletScreenshots, .fireTVScreenshots: false
+        default: true
         }
-        size = CGSize(width: width, height: height)
-        hasAlpha = properties[kCGImagePropertyHasAlpha] as? Bool ?? false
-        bytes = data.count
+    }
+
+    public var encoding: ImageEncoding {
+        switch self {
+        case .largeIcon, .smallIcon: .transparentPNG
+        case .fireTVIcon: .opaquePNG
+        default: .opaque
+        }
+    }
+
+    /// The largest size it takes, as `sizes` lists it first.
+    public var canvas: CGSize { sizes[0] }
+
+    /// A tablet's screenshots are landscape or portrait; every other image
+    /// is taken as listed.
+    public func accepts(_ size: CGSize) -> Bool {
+        sizes.contains(size) || self == .tabletScreenshots && sizes.contains(CGSize(width: size.height, height: size.width))
+    }
+
+    public var sizeRule: String {
+        sizes.map { "\(Int($0.width)) × \(Int($0.height))" }.formatted(.list(type: .or).locale(Locale(identifier: "en_US")))
+            + (self == .tabletScreenshots ? ", either way up" : "")
+    }
+
+    private var sizes: [CGSize] {
+        switch self {
+        case .tabletScreenshots:
+            [CGSize(width: 2560, height: 1600), CGSize(width: 1920, height: 1200), CGSize(width: 1920, height: 1080),
+             CGSize(width: 1280, height: 800), CGSize(width: 1280, height: 720), CGSize(width: 1024, height: 600),
+             CGSize(width: 800, height: 480)]
+        case .largeIcon: [CGSize(width: 512, height: 512)]
+        case .smallIcon: [CGSize(width: 114, height: 114)]
+        case .promotionalImage: [CGSize(width: 1024, height: 500)]
+        case .fireTVScreenshots, .fireTVBackground: [CGSize(width: 1920, height: 1080)]
+        case .fireTVIcon: [CGSize(width: 1280, height: 720)]
+        }
     }
 }

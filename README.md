@@ -1,7 +1,7 @@
 # ProductPageKit
 
-ProductPageKit keeps an app's App Store product page and Google Play listing
-in its repository and pushes them to App Store Connect and Google Play from
+ProductPageKit keeps an app's App Store product page and its Google Play and
+Amazon Appstore listings in its repository and pushes them to the stores from
 one command-line tool:
 
 - the copy, in an Xcode String Catalog with translation states, and a local
@@ -20,6 +20,8 @@ one command-line tool:
 - TestFlight builds, archived for every platform and uploaded with the same
   API key
 - the Google Play listing's text, screenshots, feature graphic and TV banner
+- the Amazon Appstore listing's text, screenshots, icons and Fire TV
+  graphics, pushed to the app's next version or exported for a first one
 
 The app decides when a screen is ready, so a capture never waits a fixed
 time. Generated files live in `~/Library/Caches`, and archives in Xcode's
@@ -35,6 +37,8 @@ changes, asks once, then applies exactly that plan.
 - For Google Play: a Google Cloud service account's JSON key, invited in the
   Play Console under Users and permissions with permission to manage the
   store presence
+- For Amazon pushes: a security profile with the App Submission API, and an
+  app with a live version in the Amazon Appstore
 - For Android captures: the Android SDK's platform-tools and emulator, from
   Android Studio or `$ANDROID_HOME`
 
@@ -45,7 +49,7 @@ ProductPageKit ships two libraries:
 | Library | Linked by | Does |
 | --- | --- | --- |
 | `ProductPageKitCapture` | your app, in Debug only | Names the app's screens as scenes, moves between them on request, and says when each is ready. |
-| `ProductPageKit` | a small tools package in your repository | Builds the app, drives simulators, the Mac app and Android emulators, frames and renders, and talks to App Store Connect and Google Play. |
+| `ProductPageKit` | a small tools package in your repository | Builds the app, drives simulators, the Mac app and Android emulators, frames and renders, and talks to the stores. |
 
 `ProductPageKitCapture` compiles to nothing outside `DEBUG`, so a Release
 build carries none of it. The tools package holds your configuration and your
@@ -143,6 +147,15 @@ or `PLAY_KEY_JSON` holds the key itself, as a CI secret would:
 PLAY_KEY_PATH=…/play-publisher.json
 ```
 
+For Amazon, create a security profile on the Developer Console's API Access
+page, attach it to the App Submission API there, and use its client ID and
+secret. `amazon export` needs neither.
+
+```bash
+AMAZON_CLIENT_ID=amzn1.application-oa2-client.…
+AMAZON_CLIENT_SECRET=…
+```
+
 The App Review account and contact details are read from variables the
 configuration names, and plans never print the password.
 
@@ -205,7 +218,7 @@ Outside a terminal, no arguments prints the help.
 | `videos push` | Renders, then uploads changed videos, waits for processing and places them on the editable iOS version. |
 | `pages push` | Frames, then makes each custom product page match: promotional text, keywords and screenshots. Never submits. |
 | `experiments push` | Frames, then makes each experiment hold its treatments' screenshots in every locale on iPhone and iPad. Never starts or submits. |
-| `metadata check` | Checks the copy against Apple's limits and the configuration. No network. |
+| `metadata check` | Checks the copy against the stores' limits and the configuration. No network. |
 | `metadata push` | Makes the editable versions' text match the catalog. A platform's first version gets no What's New, which App Store Connect takes only once a version has been released there. |
 | `metadata pull` | Writes App Store Connect's text into the catalog, What's New for every version included. |
 | `release new <version>` | Adds What's New for a version, empty in every locale. |
@@ -218,9 +231,14 @@ Outside a terminal, no arguments prints the help.
 | `play metadata push` | Makes each language's Google Play listing text match the catalog's `play.` copy, in one edit. |
 | `play screenshots push` | Frames, then makes each Google Play image slot hold exactly the framed images, in one edit. |
 | `play status` | Shows the tracks' releases, which listings differ from the catalog, and how many images each slot holds. Writes nothing. |
+| `amazon metadata push` | Makes each language's text in the app's upcoming Amazon version match the catalog's `amazon.` copy. Never submits. |
+| `amazon screenshots push` | Frames, then replaces each image slot of the upcoming Amazon version with the framed images. Never submits. |
+| `amazon status` | Shows which listings of the upcoming Amazon version differ from the catalog, and how many images each slot holds. Writes nothing. |
+| `amazon submit` | Has Amazon check the upcoming version, then submits it for review. |
+| `amazon export <dir>` | Frames, then writes each language's text and images to folders laid out as the Developer Console asks for them. No network. |
 | `export <dir>` | Copies the framed screenshots, the videos and the renders out of the cache. A custom page's or treatment's screenshots go in a folder of their own. `--platforms` and `--locales` narrow it; videos come only with an iOS platform. |
 | `cache size`, `cache prune` | Shows what the cache holds; deletes the build, its logs, and files nothing points to. |
-| `doctor` | Checks Xcode, the simulators, the Android SDK and devices, Screen Recording and both stores' credentials. |
+| `doctor` | Checks Xcode, the simulators, the Android SDK and devices, Screen Recording and the stores' credentials. |
 
 Pushes take `--dry-run` to print the plan and stop, and `--yes` to apply
 without asking; without a terminal, `--yes` is required. Commands that work
@@ -244,6 +262,11 @@ language for each App Store Connect locale comes from one table:
 `no` is `no-NO`, `es-MX` is `es-419`, `zh-Hans` is `zh-CN`, `he` is `iw-IL`,
 `da` is `da-DK`. A project on Google Play with a locale the table lacks, or
 two locales that are one Google Play language, stops with a problem.
+
+Amazon lists in ten of App Store Connect's locales: `en-US`, `en-GB`,
+`en-AU`, `de-DE`, `es-ES`, `fr-FR`, `it`, `ja`, `pt-BR` and `zh-Hans`. Its
+commands leave the others out. The first locale is the listing's default
+language, so it has to be one of the ten.
 
 ## Capturing screenshots
 
@@ -511,6 +534,44 @@ has a caption like a screenshot's, under `screenshot.featureGraphic.` and
 without alpha, so its images are written opaque. A
 platform's `bezel` is nil for a graphic.
 
+Amazon's platforms frame at its sizes:
+
+| Platform | Size | Images |
+| --- | --- | --- |
+| `.fireTV` | 1920 × 1080 | 3 to 10 |
+| `.fireTVIcon` | 1280 × 720, opaque PNG | 1 |
+| `.fireTVBackground` | 1920 × 1080 | 1 |
+| `.fireTablet` | 2560 × 1600, or 1920 × 1200, 1920 × 1080, 1280 × 800, 1280 × 720, 1024 × 600 or 800 × 480, either way up | 3 to 10 |
+| `.amazonLargeIcon` | 512 × 512, transparent PNG | 1 |
+| `.amazonSmallIcon` | 114 × 114, transparent PNG | 1 |
+| `.amazonPromo` | 1024 × 500 | 1, optional |
+
+A Fire TV or Fire tablet platform is captured on a device of its own, as
+Android's are, or framed `like:` another platform:
+
+```swift
+platforms: [
+    .androidTV(.emulator("tv"), shots: ["home", "guide", "player"]),
+    .fireTV(like: .androidTV, shots: ["home", "guide", "player"]),
+    .fireTablet(like: .androidTablet10, shots: ["inbox", "detail", "settings"]),
+    .fireTVIcon(like: .tvBanner, "tvBanner"),
+    .fireTVBackground(),
+    .amazonLargeIcon(),
+    .amazonSmallIcon(),
+],
+amazon: AmazonAppstore(appID: "com.example.app"),
+```
+
+The theme is then asked for the frame as the other platform's: the same
+sources, layout and caption, on a canvas of Amazon's size. The theme draws
+`.fireTVIcon()`, `.fireTVBackground()` and both icons as it draws the feature
+graphic, but without a caption, so they have no keys in the catalog. The two
+icons share the shot `amazonIcon`, and what the theme leaves transparent in
+them stays transparent. Fire TV crops and covers the edges of two of the
+images: the icon's art belongs in the 882 × 448 at its centre, and the
+background's subject in the 1214 × 830 at its centre, to the right. A slot
+that takes PNG alone is written as PNG whatever `output` says.
+
 Frames are cached under a hash of everything drawn into them: the capture,
 its highlights, the caption, the tools executable and the theme's
 `layoutKey(for:)`. Editing a caption redraws that frame only, editing a theme
@@ -566,6 +627,12 @@ it in Xcode to edit every locale side by side, or run `productpage review`.
 | `play.title` | Google Play title | 30 |
 | `play.shortDescription` | Google Play short description | 80 |
 | `play.fullDescription` | Google Play full description | 4000 |
+| `amazon.title` | Amazon display title, or `play.title`, or `name` | 200 |
+| `amazon.shortDescription` | Amazon short description, or `play.shortDescription` | 1200 bytes |
+| `amazon.longDescription` | Amazon long description, or `play.fullDescription` | 4000 |
+| `amazon.featureBullets` | Amazon product feature bullets, one per line | 10 lines |
+| `amazon.keywords` | Amazon keywords, optional, or `keywords` | none |
+| `amazon.releaseNotes` | Amazon release notes, for an update | 4000 |
 | `reviewNotes` | App Review notes, not translated | 4000 |
 | `productReviewNote` | Every in-app product's App Review note, not translated | 4000 |
 | `screenshot.<shot>.kicker`, `.headline`, `.subline`, `.checklist` | A screenshot's caption | none |
@@ -584,7 +651,12 @@ caption's checklist holds one item per line, which a theme reads as
 the review page show it.
 
 The `play.` keys are part of the catalog only for a project with
-`Project.play`. `metadata check` runs offline, so it fits in CI. It checks
+`Project.play`, and the `amazon.` keys for one with `Project.amazon`. An
+`amazon.` key without a source language value sends the text of the key named
+after it in every language, so a project already on Google Play has to write
+the feature bullets alone. The App Store description never stands in, since
+it links Apple's terms. Amazon counts its short description in UTF-8 bytes:
+1200 is 1200 English characters or 400 Japanese ones. `metadata check` runs offline, so it fits in CI. It checks
 every value against its store's cap, required links, untranslatable fields, unknown keys,
 missing or unreviewed translations, and keywords that repeat each other or
 the name.
@@ -594,8 +666,8 @@ the name.
 `productpage review` serves a page on 127.0.0.1 and opens it. Its sidebar
 lists:
 
-- Copy: the product page, search keywords, What's New one release at a
-  time, and the App Review notes
+- Copy: the product page, search keywords, the Google Play and Amazon
+  listings, What's New one release at a time, and the App Review notes
 - Screenshots: each platform's screenshots, each custom page with its
   promotional text and screenshots, and each experiment treatment
 - Videos: the header and search videos with their captions
@@ -604,7 +676,7 @@ lists:
 - Checks: `metadata check`'s results, each linked to its value
 
 The header picks the locale and counts the translations in each that need
-review. Every value shows its character count against its store's cap, and its
+review. Every value shows its length against its store's cap, and its
 key's guidance on request. A translation sits beside the source language's
 text, with Approve when it needs review. Comparing with the last commit or
 with App Store Connect marks each value that differs and shows the
@@ -712,6 +784,65 @@ one from the first difference on is deleted and uploaded again.
 
 `play status` opens an edit to read the tracks, the listings and the image
 slots, prints them beside the catalog, and deletes the edit.
+
+## Amazon Appstore
+
+`Project.amazon` names the app by its package name, or by the App ID the
+Developer Console shows under Additional information.
+
+### The first version
+
+Amazon's API takes an app once a version of it is live, so the first version
+is filled in by hand from an export:
+
+```bash
+swift run --package-path Tools/ProductPage productpage amazon export build/amazon
+```
+
+```
+build/amazon/en-US/
+  description/
+    display-title.txt  short-description.txt  long-description.txt
+    product-feature-bullets.txt  keywords.txt  release-notes.txt
+  fire-tablet/
+    large-icon.png  small-icon.png  promotional-image.png  screenshots/
+  fire-tv/
+    app-icon.png  background-image.png  screenshots/
+```
+
+Each language has a folder, and each screenshot's number is its place in the
+listing. The images are checked against Amazon's sizes, format and
+transparency before anything is written. A language without all its required
+copy is left out with a warning, and a warning names each image Amazon
+requires that the project has no platform for. Exporting again replaces those
+three folders in each language it writes.
+
+### Updates
+
+An app has one upcoming version, which the Developer Console and the API both
+edit. A push changes the one there is, or starts one from the live version,
+and leaves it for `amazon submit` or the Console to submit. A dry run, a
+refused plan, or a change that fails deletes a version the push started. In a
+version that was already there, changes made before the failure stay. Do not
+edit the version in the Console while a push runs.
+
+`amazon metadata push` writes the fields that differ and keeps the rest of
+the listing. A language gets a new listing once its title, descriptions and
+feature bullets are translated. Languages no configured locale maps to are
+reported, never removed. Amazon refuses to submit an update without release
+notes in every language, and a push warns of the languages that have none.
+
+`amazon screenshots push` checks each image as the export does, then empties
+each slot and uploads its images in order. Amazon's API gives an image an id
+and no checksum, so every push uploads every image; `--platforms` and
+`--locales` narrow it.
+
+`amazon status` reads the upcoming version, so an app without one shows
+nothing to compare. `amazon submit` has Amazon validate the version, prints
+what is missing, or asks and submits everything in it, builds uploaded in the
+Console included. Nothing can change the app until Amazon has reviewed it.
+
+Uploading an APK and in-app items stay in the Developer Console.
 
 ## Renders
 
@@ -834,13 +965,14 @@ swift test
 ```
 
 Unit tests cover the catalog, validation, the product catalogue, the StoreKit
-file, token signing, both stores' clients, Google Play's languages, limits
-and image rules, the control protocol, the director, the capture plan, text
+file, token signing, the stores' clients, Google Play's and Amazon's
+languages, limits and image rules, the control protocol, the director, the capture plan, text
 layout, and the bezels and a sample theme against golden images. After a deliberate change to how something draws,
 `PRODUCTPAGE_RECORD_GOLDEN=1 swift test` records them again.
 
 Integration tests run every command, and the review server over HTTP,
-against an in-memory App Store Connect and Google Play. They also capture
+against an in-memory App Store Connect, Google Play and Amazon Appstore.
+They also capture
 `Fixtures/SampleApp` on iPhone and Apple TV simulators and on the Mac, then
 frame and render it, check that a Release build of the app contains none of
 ProductPageKit, and archive it for the Mac as a numbered build. When the Mac

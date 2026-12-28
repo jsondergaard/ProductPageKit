@@ -96,9 +96,14 @@ struct LocalSet: Sendable {
 }
 
 extension [FramedScreenshot] {
+    /// The screenshots of `list` on `platform` in `locale`, in list order.
+    func of(_ list: ShotList, on platform: Platform.Kind, in locale: StoreLocale) -> [FramedScreenshot] {
+        filter { $0.list == list && $0.platform.kind == platform && $0.locale == locale }
+    }
+
     /// The files of `list` on `platform` in `locale`, in list order.
     func files(of list: ShotList, on platform: Platform.Kind, in locale: StoreLocale) throws -> [LocalScreenshot] {
-        try filter { $0.list == list && $0.platform.kind == platform && $0.locale == locale }.map(LocalScreenshot.init)
+        try of(list, on: platform, in: locale).map(LocalScreenshot.init)
     }
 
     /// The files of `list` in `locale` on each of `platforms` that is the

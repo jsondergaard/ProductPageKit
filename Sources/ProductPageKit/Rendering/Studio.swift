@@ -32,7 +32,7 @@ final class Studio: FrameStudio {
             throw Stopped(description: "The project does not frame \(subject).")
         }
         var captions = CaptionReader(try currentCopy())
-        let caption = try captions.caption(listing.captionSubject(subject.shot), locale: locale).get()
+        let caption = try captions.caption(for: subject, locale: locale).get()
         var images: [FrameSource: CGImage] = [:]
         var highlights: [FrameSource: [CGRect]] = [:]
         var files: [String: URL] = [:]
@@ -46,7 +46,7 @@ final class Studio: FrameStudio {
             }
         }
         return FramedShot(shot: subject.shot, list: subject.list, position: position, count: listing.shots.count,
-                          platform: subject.platform, locale: locale, caption: caption, images: images, highlights: highlights,
+                          platform: project.themed(subject).platform, locale: locale, caption: caption, images: images, highlights: highlights,
                           files: files)
     }
 

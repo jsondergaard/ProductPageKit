@@ -206,6 +206,37 @@ extension PlayCommand.Status: Guided {
     static func isAvailable(in project: Project) -> Bool { project.play != nil }
 }
 
+extension AmazonCommand.Metadata.Push: Guided {
+    static func isAvailable(in project: Project) -> Bool { project.amazon != nil }
+    static func arguments(_ ask: Prompter, _ project: Project) throws(MenuExit) -> [String] {
+        try ask.locales(project.locales(in: .amazonAppstore)) + ask.writeMode()
+    }
+}
+
+extension AmazonCommand.Screenshots.Push: Guided {
+    static func isAvailable(in project: Project) -> Bool { project.amazon != nil && !project.platforms(in: .amazonAppstore).isEmpty }
+    static func arguments(_ ask: Prompter, _ project: Project) throws(MenuExit) -> [String] {
+        try ask.platforms(project.platforms(in: .amazonAppstore)).arguments + ask.locales(project.locales(in: .amazonAppstore))
+            + ask.writeMode()
+    }
+}
+
+extension AmazonCommand.Status: Guided {
+    static func isAvailable(in project: Project) -> Bool { project.amazon != nil }
+}
+
+extension AmazonCommand.Submit: Guided {
+    static func isAvailable(in project: Project) -> Bool { project.amazon != nil }
+    static func arguments(_ ask: Prompter, _ project: Project) throws(MenuExit) -> [String] { try ask.writeMode() }
+}
+
+extension AmazonCommand.Export: Guided {
+    static func isAvailable(in project: Project) -> Bool { project.amazon != nil }
+    static func arguments(_ ask: Prompter, _ project: Project) throws(MenuExit) -> [String] {
+        try ask.locales(project.locales(in: .amazonAppstore)) + [ask.type("Write the listing's files into which directory?")]
+    }
+}
+
 extension ReviewCommand: Guided {}
 
 extension ExportCommand: Guided {

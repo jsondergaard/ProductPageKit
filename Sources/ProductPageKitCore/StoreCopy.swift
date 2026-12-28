@@ -82,6 +82,23 @@ public struct StoreCopy: Sendable {
         return unit.value
     }
 
+    /// The value to upload for a field of a store's listing, or nil to leave
+    /// the store's: the field's own, or, when the catalog has none in the
+    /// source language, the first of its fallbacks that has one. A language
+    /// never gets a fallback's text where another gets the field's own.
+    public func listingValue(_ field: Field, locale: StoreLocale) -> String? {
+        value(textField(for: field), locale: locale)
+    }
+
+    /// The field whose text `field` uploads: itself, or a fallback.
+    func textField(for field: Field) -> Field {
+        ([field] + field.fallbacks.filter(fields.contains)).first(where: hasSourceValue) ?? field
+    }
+
+    private func hasSourceValue(_ field: Field) -> Bool {
+        catalog.unit(field.key, language: source)?.value.isEmpty == false
+    }
+
     /// Keywords for a locale, or the fallback when it has none: App Store
     /// Connect drops an app from search in a storefront with no keywords.
     public func keywords(locale: StoreLocale) -> String? {
@@ -95,11 +112,10 @@ public struct StoreCopy: Sendable {
     }
 
     /// Every field the project has, in the order the review page shows them:
-    /// the listing, Google Play's when it publishes there, What's New newest
-    /// first, the captions, each custom page's promotional text, then the
+    /// the listing of each store it publishes to, What's New newest first, the captions, each custom page's promotional text, then the
     /// notes for App Review.
     public var fields: [Field] {
-        var fields = Field.listing + (project.play == nil ? [] : Field.playListing) + releases.reversed().map(Field.whatsNew)
+        var fields = Store.allCases.filter(project.isListed).flatMap(Field.listing(in:)) + releases.reversed().map(Field.whatsNew)
             + captionFields
             + project.customPages.map(\.promotionalText) + [.reviewNotes]
         if project.products != nil { fields.append(.productReviewNote) }
@@ -178,23 +194,22 @@ public struct StoreCopy: Sendable {
         for key in catalog.strings.keys.sorted() where !known.contains(key) {
             problems.append(.error("\(key) is not App Store copy ProductPageKit knows"))
         }
-        let codes = Set(project.locales.map(\.code))
         for field in fields {
-            problems += self.problems(field, codes: codes)
+            problems += self.problems(field)
         }
         problems += keywordProblems()
         return problems
     }
 
-    func problems(_ field: Field, codes: Set<String>) -> [Problem] {
+    func problems(_ field: Field) -> [Problem] {
         guard let entry = catalog.strings[field.key] else {
-            return field.isRequired && Field.version(ofWhatsNew: field.key) == nil ? [.error("\(field.key) is missing")] : []
+            return isMissing(field) && Field.version(ofWhatsNew: field.key) == nil ? [.error("\(field.key) is missing")] : []
         }
         var problems: [Problem] = []
         let localizations = entry.localizations ?? [:]
         if localizations[source]?.stringUnit?.value.isEmpty != false {
-            // An optional caption line nobody wrote.
-            guard field.isRequired else { return [] }
+            // An optional line nobody wrote, or one a fallback stands in for.
+            guard isMissing(field) else { return [] }
             problems.append(.error("\(field.key) has no \(source) value"))
         }
         if entry.isTranslatable != field.isTranslatable {
@@ -204,12 +219,14 @@ public struct StoreCopy: Sendable {
             guard let unit = localization.stringUnit, !unit.value.isEmpty else { continue }
             if !field.isTranslatable, language != source {
                 problems.append(.error("\(field.key) is not translated in App Store Connect, so its \(language) value would never upload"))
-            } else if !codes.contains(language) {
+            } else if let locale = project.locale(language) {
+                if locale.language(in: field.store) == nil {
+                    problems.append(.warning("\(field.key) has \(language), which \(field.store.name) has no listing in"))
+                }
+            } else {
                 problems.append(.warning("\(field.key) has \(language), which is not a configured locale"))
             }
-            if let maxLength = field.maxLength, unit.value.count > maxLength {
-                problems.append(.error("\(field.key) · \(language): \(unit.value.count) characters, \(field.store.name) caps \(field.title) at \(maxLength)"))
-            }
+            problems += field.excesses(of: unit.value).map { .error("\(field.key) · \(language): \($0)") }
             if language == source || unit.state == StringCatalog.State.translated.rawValue {
                 for link in project.metadata.requiredLinks[field] ?? [] where !unit.value.contains(link) {
                     problems.append(.error("\(field.key) · \(language): must link \(link)"))
@@ -221,7 +238,7 @@ public struct StoreCopy: Sendable {
         // would otherwise bury everything else.
         var untranslated: [String] = []
         var unfinished: [String: [String]] = [:]
-        for locale in project.locales where locale.code != source {
+        for locale in project.locales(in: field.store) where locale.code != source {
             let unit = localizations[locale.code]?.stringUnit
             if unit?.value.isEmpty != false {
                 untranslated.append(locale.code)
@@ -236,6 +253,11 @@ public struct StoreCopy: Sendable {
             problems.append(.warning("\(field.key): \(state) in \(codes.joined(separator: ", ")), so it is not uploaded"))
         }
         return problems
+    }
+
+    /// Whether `field` needs a value, and neither it nor a fallback has one.
+    private func isMissing(_ field: Field) -> Bool {
+        field.isRequired && !hasSourceValue(textField(for: field))
     }
 
     /// Search already indexes the name and subtitle, so repeating their words,

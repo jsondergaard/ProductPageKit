@@ -1,5 +1,6 @@
 import ArgumentParser
 import Foundation
+import ProductPageKitAmazon
 import ProductPageKitASC
 import ProductPageKitCore
 import ProductPageKitPlay
@@ -163,6 +164,14 @@ enum Commands {
                 checks.append(DoctorCheck(.failed, "Google Play credentials: \(error)"))
             }
         }
+        if session.project.amazon != nil {
+            do {
+                _ = try AmazonCredentials(environment: session.environment)
+                checks.append(DoctorCheck(.ok, "Amazon credentials are set"))
+            } catch {
+                checks.append(DoctorCheck(.warning, "Amazon credentials: \(error) `amazon export` works without them."))
+            }
+        }
         for check in checks {
             session.console.print(check.status.rawValue.padding(toLength: 9, withPad: " ", startingAt: 0) + check.message)
         }
@@ -279,7 +288,7 @@ struct MetadataCommand: AsyncParsableCommand {
     )
 
     struct Check: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Check the copy against App Store Connect's limits. No network.")
+        static let configuration = CommandConfiguration(abstract: "Check the copy against the stores' limits. No network.")
         func run() async throws { try Commands.checkMetadata(try Session.get()) }
     }
 
@@ -339,7 +348,7 @@ struct ProductsCommand: AsyncParsableCommand {
 }
 
 struct ScreenshotsCommand: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "screenshots", abstract: "Screenshots for both stores, and the App Store's push.",
+    static let configuration = CommandConfiguration(commandName: "screenshots", abstract: "Screenshots for every store, and the App Store's push.",
                                                     subcommands: [Capture.self, Frame.self, Edit.self, Push.self])
 
     struct Capture: AsyncParsableCommand {

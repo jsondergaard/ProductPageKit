@@ -41,6 +41,29 @@ public struct StoreLocale: Hashable, Sendable {
         "zh-Hant": "zh-TW",
     ]
 
+    /// Amazon's language for the listing App Store Connect calls `store`, or
+    /// nil for one Amazon has no listing language for: its customers there
+    /// see the default language's listing.
+    public var amazonLanguage: String? { Self.amazonLanguages[store] }
+
+    /// App Store Connect's locales and the languages the App Submission API
+    /// takes, which also has English for India, a locale App Store Connect
+    /// lacks. Amazon's guide writes them `en_US`; the API reads and answers
+    /// `en-US`.
+    static let amazonLanguages: [String: String] = [
+        "de-DE": "de-DE", "en-AU": "en-AU", "en-GB": "en-GB", "en-US": "en-US", "es-ES": "es-ES", "fr-FR": "fr-FR",
+        "it": "it-IT", "ja": "ja-JP", "pt-BR": "pt-BR", "zh-Hans": "zh-CN",
+    ]
+
+    /// What `store` calls the language, or nil when it has no listing in it.
+    public func language(in store: Store) -> String? {
+        switch store {
+        case .appStore: self.store
+        case .googlePlay: playLanguage
+        case .amazonAppstore: amazonLanguage
+        }
+    }
+
     /// Whether the store's language is written right to left, as a theme
     /// mirrors its layout for.
     public var isRightToLeft: Bool {

@@ -360,7 +360,7 @@ function committedOf(key, locale = ui.locale) { return (ui.data.committed[key] |
 
 function needsReview(key, locale = ui.locale) {
   const info = field(key);
-  if (!info || !info.translatable || locale === ui.data.sourceLanguage) return false;
+  if (!info || !info.translatable || locale === ui.data.sourceLanguage || !info.locales.includes(locale)) return false;
   const source = unit(key, ui.data.sourceLanguage);
   if (!source || !source.value) return false;
   const current = unit(key, locale);
@@ -632,18 +632,29 @@ function navItem(id, title, badges) {
 
 // A field.
 
-function counter(value, maxLength) {
-  const length = [...value].length;
-  if (maxLength == null) return el("span", { class: "count" }, plural(length, "character"));
-  const ratio = length / maxLength;
-  return el("span", { class: "count" + (ratio > 1 ? " over" : ratio > 0.9 ? " near" : ""), title: `${length} of ${maxLength} characters` },
-    el("span", { class: "meter" }, el("i", { style: `width: ${Math.min(ratio, 1) * 100}%` })), `${length} / ${maxLength}`);
+// What a field's cap counts: characters, or UTF-8 bytes.
+function lengthOf(value, info) {
+  return info.unit === "bytes" ? new TextEncoder().encode(value).length : [...value].length;
+}
+
+function linesOf(value) { return value.split(/\r\n|\r|\n/).filter(line => line.trim()).length; }
+
+function isOver(value, info) {
+  return (info.maxLength != null && lengthOf(value, info) > info.maxLength) || (info.maxLines != null && linesOf(value) > info.maxLines);
+}
+
+function counter(value, info) {
+  const [length, limit, unit] = info.maxLines != null ? [linesOf(value), info.maxLines, "lines"] : [lengthOf(value, info), info.maxLength, info.unit];
+  if (limit == null) return el("span", { class: "count" }, plural(length, "character"));
+  const ratio = length / limit;
+  return el("span", { class: "count" + (ratio > 1 ? " over" : ratio > 0.9 ? " near" : ""), title: `${length} of ${limit} ${unit}` },
+    el("span", { class: "meter" }, el("i", { style: `width: ${Math.min(ratio, 1) * 100}%` })), `${length} / ${limit}`);
 }
 
 function display(key, value, edit) {
   const attributes = { type: "button", dir: "auto", onclick: edit, "aria-label": `Edit ${field(key).title}` };
   if (!value) return el("button", { ...attributes, class: "value empty" }, "Empty. Click to write it.");
-  if (key === "keywords") {
+  if (key === "keywords" || key === "amazon.keywords") {
     return el("button", { ...attributes, class: "value keywords" },
       value.split(",").map(k => k.trim()).filter(Boolean).map(k => el("span", { class: "chip" }, k)));
   }
@@ -671,7 +682,7 @@ function fieldCard(key, options = {}) {
   if (review) tags.push(el("span", { class: "tag review" }, !value ? "Not translated" : current.state === "new" ? "New" : "Needs review"));
   if (changed(key)) tags.push(el("span", { class: "tag changed" }, "Changed since commit"));
   if (ui.compare === "live" && differs(key)) tags.push(el("span", { class: "tag" }, "Differs from App Store"));
-  const over = info.maxLength != null && [...value].length > info.maxLength;
+  const over = isOver(value, info);
   if (over) tags.push(el("span", { class: "tag bad" }, "Too long"));
 
   const edit = () => {
@@ -685,14 +696,14 @@ function fieldCard(key, options = {}) {
 
   const node = el("article", { class: "field" + (review ? " attention" : "") + (over ? " over" : ""), id: `field-${key}` },
     el("div", { class: "field-head" }, el("h3", {}, options.title || info.title), tags, el("span", { class: "spacer" }),
-      editing ? null : counter(value, info.maxLength)));
+      editing ? null : counter(value, info)));
   if (info.comment && (ui.guidance || editing)) node.append(el("p", { class: "guidance" }, info.comment));
 
   let target;
   if (editing) {
     const area = ui.editing.area;
-    const count = el("span", {}, counter(area.value, info.maxLength));
-    area.oninput = () => count.replaceChildren(counter(area.value, info.maxLength));
+    const count = el("span", {}, counter(area.value, info));
+    area.oninput = () => count.replaceChildren(counter(area.value, info));
     area.onkeydown = event => {
       if (event.key === "Escape") { ui.editing = null; render(); }
       if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) save();
@@ -713,6 +724,10 @@ function fieldCard(key, options = {}) {
     : target);
   if (!info.translatable && ui.locale !== data.sourceLanguage) {
     node.append(el("p", { class: "same" }, `Not translated: the ${storeName(data.sourceLanguage)} text is used in every locale.`));
+  }
+
+  if (translation && !info.locales.includes(language)) {
+    node.append(el("p", { class: "same" }, `Not uploaded: ${info.store} has no listing in ${storeName(language)}.`));
   }
 
   if (ui.compare === "commit" && changed(key)) {
@@ -834,10 +849,10 @@ function screenshotsSection(section) {
       stepper);
   }
   // Every locale's screenshots need the width; their captions go underneath.
-  const detail = el("div", { class: "detail" + (captions && !ui.everyLocale ? "" : " wide") }, view);
-  if (captions) detail.append(el("div", { class: "captions" }, captions.map(k => fieldCard(k, { title: lineTitle(k) }))));
+  const detail = el("div", { class: "detail" + (captions?.length && !ui.everyLocale ? "" : " wide") }, view);
+  if (captions?.length) detail.append(el("div", { class: "captions" }, captions.map(k => fieldCard(k, { title: lineTitle(k) }))));
   nodes.push(detail);
-  if (shots.some(s => !s.url)) {
+  if (shots.some(s => s.listed && !s.url)) {
     nodes.push(el("p", { class: "note", style: "margin-top: 16px" }, rich("`productpage screenshots capture` takes the missing captures.")));
   }
   return nodes;

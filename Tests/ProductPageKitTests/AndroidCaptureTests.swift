@@ -35,7 +35,8 @@ struct AndroidCaptureTests {
         let console = RecordingConsole()
         let session = Session(project: Self.project, root: CaptureTests.packageRoot, environment: Environment(values: [:]),
                               console: console, cache: cache,
-                              connectPlay: { throw Stopped(description: "no Google Play in capture tests") }) {
+                              connectPlay: { throw Stopped(description: "no Google Play in capture tests") },
+                              connectAmazon: { throw Stopped(description: "no Amazon in capture tests") }) {
             throw Stopped(description: "no App Store Connect in capture tests")
         }
         let first = try #require(try await Commands.captureScreenshots(session, platforms: "", locales: "", shots: "", workers: nil,

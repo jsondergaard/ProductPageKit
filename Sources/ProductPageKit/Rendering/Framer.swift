@@ -88,7 +88,8 @@ struct Framer {
     }
 
     /// Frames each of `subjects` in `locales` that has its sources and
-    /// caption, and says why each other one could not be framed.
+    /// caption, and says why each other one could not be framed. A locale the
+    /// subject's store has no language for is left out.
     func frame(_ subjects: [FrameSubject], locales: [StoreLocale]) async throws -> Report {
         let fileDigests = try await files.digests(for: subjects.flatMap(project.sources(for:)))
         var jobs: [Job] = []
@@ -100,15 +101,17 @@ struct Framer {
         let order = subjects.map { ListID(platform: $0.platform, list: $0.list) }.reduce(into: [ListID]()) {
             if !$0.contains($1) { $0.append($1) }
         }
-        for (list, locale) in order.flatMap({ list in locales.map { (list, $0) } }) {
+        for (list, locale) in order.flatMap({ list in locales.map { (list, $0) } }) where locale.language(in: list.platform.store) != nil {
             for subject in lists[list]! {
                 guard let platform = project.platform(subject.platform),
                       let listing = project.listing(subject.list, on: subject.platform) else { continue }
                 let position = listing.shots.firstIndex(of: subject.shot)!
                 let item = FramedItem(subject, locale: locale)
+                let themed = project.themed(subject)
+                let output = project.output(for: subject.platform)
                 var reasons: [String] = []
                 var key = RenderKey("framed")
-                key.add(project.output.identifier)
+                key.add(output.identifier)
                 var found: [FrameSource: Found] = [:]
                 let files = fileDigests.mapValues(\.0)
                 for source in project.sources(for: subject) {
@@ -130,11 +133,11 @@ struct Framer {
                 }
                 var caption: Caption?
                 if let theme = project.frames {
-                    switch captions.caption(listing.captionSubject(subject.shot), locale: locale) {
+                    switch captions.caption(for: subject, locale: locale) {
                     case .success(let read):
                         caption = read
-                        for part in [subject.platform.rawValue, subject.list.folder ?? "", "\(position)", "\(listing.shots.count)", locale.code,
-                                     theme.layoutKey(for: subject)] {
+                        for part in [subject.platform.rawValue, themed.platform.rawValue, subject.list.folder ?? "", "\(position)", "\(listing.shots.count)", locale.code,
+                                     theme.layoutKey(for: themed)] {
                             key.add(part)
                         }
                         key.add(read)
@@ -148,12 +151,12 @@ struct Framer {
                     }
                     continue
                 }
-                let file = "\(key.finalize()).\(project.output.fileExtension)"
+                let file = "\(key.finalize()).\(output.fileExtension)"
                 let name = listing.fileName(for: subject.shot)
                 jobs.append(Job(
                     item: item,
                     screenshot: FramedScreenshot(subject: subject, platform: platform, locale: locale,
-                                                 url: cache.framed.appending(path: file), name: "\(name).\(project.output.fileExtension)"),
+                                                 url: cache.framed.appending(path: file), name: "\(name).\(output.fileExtension)"),
                     position: position, count: listing.shots.count, caption: caption, sources: found))
             }
         }
@@ -161,10 +164,10 @@ struct Framer {
         try FileManager.default.createDirectory(at: cache.framed, withIntermediateDirectories: true)
         let missing = jobs.filter { !FileManager.default.fileExists(atPath: $0.screenshot.url.path) }
         let theme = project.frames
-        let output = project.output
         try await withThrowingTaskGroup { group in
             for job in missing {
-                group.addTask { try Self.draw(job, theme: theme, output: output) }
+                let themed = project.themed(job.screenshot.subject), output = project.output(for: job.screenshot.platform.kind)
+                group.addTask { try Self.draw(job, as: themed, theme: theme, output: output) }
             }
             try await group.waitForAll()
         }
@@ -219,7 +222,8 @@ struct Framer {
         init(_ description: String) { self.description = description }
     }
 
-    private static func draw(_ job: Job, theme: (any FrameTheme)?, output: ImageFormat) throws {
+    /// - Parameter themed: the job's subject as the theme is asked for it.
+    private static func draw(_ job: Job, as themed: FrameSubject, theme: (any FrameTheme)?, output: ImageFormat) throws {
         let subject = job.screenshot.subject
         if let theme, let caption = job.caption {
             var images: [FrameSource: CGImage] = [:]
@@ -234,14 +238,14 @@ struct Framer {
                 }
             }
             let shot = FramedShot(shot: subject.shot, list: subject.list, position: job.position, count: job.count,
-                                  platform: subject.platform, locale: job.screenshot.locale, caption: caption, images: images,
+                                  platform: themed.platform, locale: job.screenshot.locale, caption: caption, images: images,
                                   highlights: highlights, files: files)
             let canvas = Canvas(size: theme.canvasSize(for: subject.platform))
             try theme.render(shot, on: canvas)
             try output.encode(Self.forStore(canvas.image(), subject.platform)).write(to: job.screenshot.url, options: .atomic)
             return
         }
-        guard case .image(let url, _)? = job.sources[.capture(subject.shot, on: subject.platform)] else {
+        guard case .image(let url, _)? = job.sources[.capture(subject.shot, on: themed.platform)] else {
             throw Stopped(description: "\(job.screenshot.name) has no capture to upload")
         }
         let capture = try Data(contentsOf: url)
@@ -256,10 +260,10 @@ struct Framer {
         try file.write(to: job.screenshot.url, options: .atomic)
     }
 
-    /// `image` as `platform`'s store takes it: Google Play refuses a PNG
-    /// with an alpha channel, so its images are made opaque.
+    /// `image` as `platform`'s store takes it: made opaque for a slot that
+    /// refuses an alpha channel.
     static func forStore(_ image: CGImage, _ platform: Platform.Kind) -> CGImage {
-        platform.store == .googlePlay ? image.opaque() : image
+        platform.slot?.encoding.isOpaque == true ? image.opaque() : image
     }
 }
 

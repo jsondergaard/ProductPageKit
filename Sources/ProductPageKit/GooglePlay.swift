@@ -9,81 +9,30 @@ import ProductPageKitPlay
 typealias PlayPlan = WritePlan<PlayEdit>
 typealias PlayChange = WriteChange<PlayEdit>
 
-/// Plans `play metadata push`: each locale's listing made to hold the
-/// catalog's `play.` copy.
-struct PlayListingPlanner {
-    let copy: StoreCopy
-    let locales: [StoreLocale]
-    let edit: PlayEdit
+extension PlayEdit: ListingEdit {
+    static let store = Store.googlePlay
+    static let defaultLanguageAdvice = "change it in the Play Console"
 
-    var project: Project { copy.project }
-
-    /// The catalog's text for a language, each field nil where the catalog
-    /// has no value to upload.
-    func wanted(_ locale: StoreLocale) -> PlayListing.Text {
-        PlayListing.Text(title: copy.value(.playTitle, locale: locale),
-                         shortDescription: copy.value(.playShortDescription, locale: locale),
-                         fullDescription: copy.value(.playFullDescription, locale: locale))
+    func texts() async throws -> [String: ListingText] {
+        Dictionary(try await listings().map { listing in
+            let text: [Field: String?] = [.playTitle: listing.title, .playShortDescription: listing.shortDescription,
+                                          .playFullDescription: listing.fullDescription]
+            return (listing.language, text.compactMapValues { $0 })
+        }) { first, _ in first }
     }
 
-    func plan() async throws -> PlayPlan {
-        var plan = PlayPlan()
-        let remote = Dictionary(try await edit.listings().map { ($0.language, $0) }) { first, _ in first }
-        if let primary = project.primaryLocale.playLanguage, let fallback = try await edit.defaultLanguage(), fallback != primary {
-            plan.warn("the listing's default language is \(fallback), and the primary locale is Google Play's \(primary); change it in the Play Console")
+    func write(_ text: ListingText, language: String, creating: Bool) async throws {
+        if creating {
+            try await putListing(PlayListing(language: language, title: text[.playTitle], shortDescription: text[.playShortDescription],
+                                             fullDescription: text[.playFullDescription]))
+        } else {
+            try await patchListing(language: language, PlayListing.Text(title: text[.playTitle], shortDescription: text[.playShortDescription],
+                                                                        fullDescription: text[.playFullDescription]))
         }
-        let configured = Set(project.locales.compactMap(\.playLanguage))
-        let unknown = remote.keys.filter { !configured.contains($0) }.sorted()
-        if !unknown.isEmpty {
-            plan.warn("Google Play lists \(unknown.joined(separator: ", ")), which no configured locale is; left as \(unknown.count == 1 ? "it is" : "they are")")
-        }
-        for locale in locales {
-            guard let language = locale.playLanguage else { continue }
-            let wanted = wanted(locale)
-            let subject = "Google Play · \(language)"
-            guard let existing = remote[language] else {
-                let missing = Self.fields(of: wanted).filter { $0.value == nil }.map(\.field.title)
-                guard missing.isEmpty, let title = wanted.title else {
-                    plan.warn("\(subject) has no listing, and the catalog has no \(missing.joined(separator: ", ")) to upload in \(locale.code), so it is not created")
-                    continue
-                }
-                let listing = PlayListing(language: language, title: title, shortDescription: wanted.shortDescription,
-                                          fullDescription: wanted.fullDescription)
-                plan.add(PlayChange(action: .create, subject: subject, fields: Self.changes(wanted, from: nil)) { edit in
-                    try await edit.putListing(listing)
-                })
-                continue
-            }
-            let current = PlayListing.Text(title: existing.title, shortDescription: existing.shortDescription,
-                                           fullDescription: existing.fullDescription)
-            let patch = Self.patch(wanted, over: current)
-            guard patch != PlayListing.Text() else { continue }
-            plan.add(PlayChange(action: .update, subject: subject, fields: Self.changes(patch, from: current)) { edit in
-                try await edit.patchListing(language: language, patch)
-            })
-        }
-        return plan
     }
 
-    /// Each listing field with its catalog field.
-    static func fields(of text: PlayListing.Text) -> [(field: Field, value: String?)] {
-        [(.playTitle, text.title), (.playShortDescription, text.shortDescription), (.playFullDescription, text.fullDescription)]
-    }
-
-    /// The fields of `wanted` that differ from `current`, the rest nil.
-    static func patch(_ wanted: PlayListing.Text, over current: PlayListing.Text) -> PlayListing.Text {
-        func changed(_ new: String?, _ old: String?) -> String? { new == old ? nil : new }
-        return PlayListing.Text(title: changed(wanted.title, current.title),
-                                shortDescription: changed(wanted.shortDescription, current.shortDescription),
-                                fullDescription: changed(wanted.fullDescription, current.fullDescription))
-    }
-
-    /// How the plan shows a write of `text` over `current`.
-    static func changes(_ text: PlayListing.Text, from current: PlayListing.Text?) -> [FieldChange] {
-        let old = current.map(fields(of:))
-        return fields(of: text).enumerated().compactMap { index, item in
-            item.value.map { FieldChange(name: item.field.title, old: old?[index].value, new: $0) }
-        }
+    func imageCount(language: String, type: PlayImageType) async throws -> Int {
+        try await images(language: language, type: type).count
     }
 }
 
@@ -137,45 +86,27 @@ struct PlaySlotSync: Sendable {
 /// Plans `play screenshots push`: each Google Play platform's slot made to
 /// hold exactly its framed images, in each locale.
 struct PlayImagesPlanner {
-    let screenshots: [FramedScreenshot]
-    let platforms: [Platform]
-    let locales: [StoreLocale]
+    let framed: FramedListing
     let edit: PlayEdit
-
-    /// Why Google Play would refuse each framed image, so a push stops
-    /// before it reads anything.
-    static func problems(_ screenshots: [FramedScreenshot]) throws -> [String] {
-        try screenshots.compactMap { screenshot -> [String]? in
-            guard let type = screenshot.platform.kind.playImageType else { return nil }
-            let data = try Data(contentsOf: screenshot.url)
-            let label = "\(screenshot.platform.name) \(screenshot.name) in \(screenshot.locale.code)"
-            guard let facts = ImageFacts(data) else { return ["\(label) is not an image"] }
-            return type.problems(facts).map { "\(label) \($0)" }
-        }.flatMap { $0 }
-    }
 
     func plan() async throws -> PlayPlan {
         var plan = PlayPlan()
-        let slots = platforms.compactMap { platform in platform.kind.playImageType.map { (platform, $0) } }.flatMap { platform, type in
-            locales.compactMap { locale in locale.playLanguage.map { (platform: platform, type: type, locale: locale, language: $0) } }
-        }
+        let slots = PlayEdit.slots(framed.platforms, framed.locales)
         let edit = edit
         let remote = try await slots.concurrentMap(width: Session.concurrentChanges) { slot in
             try await edit.images(language: slot.language, type: slot.type)
         }
         for (slot, remote) in zip(slots, remote) {
-            let files = try screenshots.filter { $0.list == .store && $0.platform.kind == slot.platform.kind && $0.locale == slot.locale }
-                .map(PlayFile.init)
+            let files = try framed.images(in: slot).map(PlayFile.init)
             guard !files.isEmpty else {
                 plan.warn("\(slot.platform.name) lists no shots, so its \(slot.language) images are left as they are")
                 continue
             }
             let sync = PlaySlotSync(local: files, remote: remote)
             guard !sync.isEmpty else { continue }
-            let (language, type) = (slot.language, slot.type)
-            plan.add(PlayChange(action: .upload, subject: "Google Play · \(slot.platform.name) · \(language)", lines: sync.lines,
+            plan.add(PlayChange(action: .upload, subject: "Google Play · \(slot.platform.name) · \(slot.language)", lines: sync.lines,
                                 concurrent: true) { edit in
-                try await sync.apply(edit, language: language, type: type)
+                try await sync.apply(edit, language: slot.language, type: slot.type)
             })
         }
         return plan
@@ -225,7 +156,7 @@ extension Commands {
         try copy.problems().check()
         let locales = try session.locales(locales)
         try await publish(session, options: options) { edit in
-            try await PlayListingPlanner(copy: copy, locales: locales, edit: edit).plan()
+            try await ListingPlanner(copy: copy, locales: locales, edit: edit).plan()
         }
     }
 
@@ -233,17 +164,8 @@ extension Commands {
     static func pushPlayScreenshots(_ session: Session, platforms: String, locales: String, options: WriteOptions) async throws {
         try session.checkProject()
         _ = try play(session)
-        let platforms = try session.platforms(platforms, in: .googlePlay)
-        let locales = try session.locales(locales)
-        let report = try await frameScreenshots(session, platforms: platforms, locales: locales, lists: { $0 == .store })
-        let problems = try PlayImagesPlanner.problems(report.screenshots)
-        guard problems.isEmpty else {
-            throw Stopped(description: "Google Play would refuse these:\n" + problems.map { "  \($0)" }.joined(separator: "\n"))
-        }
-        let screenshots = report.screenshots
-        try await publish(session, options: options) { edit in
-            try await PlayImagesPlanner(screenshots: screenshots, platforms: platforms, locales: locales, edit: edit).plan()
-        }
+        let framed = try await frameListing(session, platforms: platforms, locales: locales, store: .googlePlay)
+        try await publish(session, options: options) { edit in try await PlayImagesPlanner(framed: framed, edit: edit).plan() }
     }
 
     /// Prints the tracks' releases, which languages' listings differ from
@@ -264,7 +186,6 @@ extension Commands {
 
     private static func printStatus(_ session: Session, copy: StoreCopy, edit: PlayEdit) async throws {
         let console = session.console
-        let project = session.project
         console.print("\(edit.packageName), default language \(try await edit.defaultLanguage() ?? "not set")")
         console.print("Tracks:")
         for track in try await edit.tracks() {
@@ -275,38 +196,7 @@ extension Commands {
             }
             console.print("  \(track.track.padding(toLength: 12, withPad: " ", startingAt: 0))\(releases.isEmpty ? "no releases" : releases.joined(separator: "; "))")
         }
-        let planner = PlayListingPlanner(copy: copy, locales: project.locales, edit: edit)
-        let remote = Dictionary(try await edit.listings().map { ($0.language, $0) }) { first, _ in first }
-        var differing: [String] = []
-        var missing: [String] = []
-        for locale in project.locales {
-            guard let language = locale.playLanguage else { continue }
-            guard let listing = remote[language] else {
-                missing.append(language)
-                continue
-            }
-            let current = PlayListing.Text(title: listing.title, shortDescription: listing.shortDescription,
-                                           fullDescription: listing.fullDescription)
-            let patch = PlayListingPlanner.patch(planner.wanted(locale), over: current)
-            let fields = PlayListingPlanner.fields(of: patch).filter { $0.value != nil }.map(\.field.title)
-            if !fields.isEmpty { differing.append("\(language) (\(fields.joined(separator: ", ")))") }
-        }
-        console.print("Listings: \(counted(remote.count, "language"))")
-        console.print("  " + (differing.isEmpty ? "every one matches the catalog" : "differ from the catalog: \(differing.joined(separator: ", "))"))
-        if !missing.isEmpty { console.print("  missing: \(missing.joined(separator: ", "))") }
-        let slots = project.platforms(in: .googlePlay).compactMap { platform in platform.kind.playImageType.map { (platform, $0) } }
-        guard !slots.isEmpty else { return }
-        console.print("Images:")
-        let languages = project.locales.compactMap(\.playLanguage)
-        for (platform, type) in slots {
-            let counts = try await languages.concurrentMap(width: Session.concurrentChanges) { language in
-                try await edit.images(language: language, type: type).count
-            }
-            let groups = Dictionary(grouping: zip(languages, counts), by: \.1).sorted { $0.key > $1.key }.map { count, held in
-                "\(count == 0 ? "none" : "\(count)") in \(held.count == languages.count ? "every language" : held.map(\.0).joined(separator: ", "))"
-            }
-            console.print("  \(platform.name): \(groups.joined(separator: "; "))")
-        }
+        try await ListingPlanner(copy: copy, locales: session.project.locales, edit: edit).printStatus(console)
     }
 }
 

@@ -3,6 +3,7 @@ import CryptoKit
 import Foundation
 import Testing
 @testable import ProductPageKit
+import ProductPageKitAmazon
 import ProductPageKitASC
 import ProductPageKitPlay
 import ProductPageKitTestSupport
@@ -32,7 +33,7 @@ final class RecordingConsole: Console, @unchecked Sendable {
 }
 
 /// A repository on disk with the copy a project needs, a cache beside it,
-/// and a session over them that talks to a fake App Store Connect.
+/// and a session over them that talks to fake stores.
 final class Fixture {
     /// Which themes the project has.
     struct Themes: OptionSet {
@@ -44,6 +45,7 @@ final class Fixture {
     let root: URL
     let fake: FakeAppStoreConnect
     let play = FakeGooglePlay()
+    var amazon = FakeAmazonAppstore()
     var console = RecordingConsole()
     var environment: [String: String] = [
         "DEMO_EMAIL": "review@example.com", "DEMO_CODE": "s3cret-code",
@@ -89,9 +91,10 @@ final class Fixture {
     }
 
     var session: Session {
-        let (fake, play) = (fake, play)
+        let (fake, play, amazon) = (fake, play, amazon)
         return Session(project: project, root: root, environment: Environment(values: environment), console: console,
-                       cache: cache, connectPlay: { GooglePlayAPI(credentials: FakeGooglePlay.credentials, transport: play) }) {
+                       cache: cache, connectPlay: { GooglePlayAPI(credentials: FakeGooglePlay.credentials, transport: play) },
+                       connectAmazon: { AmazonAppstoreAPI(credentials: FakeAmazonAppstore.credentials, transport: amazon) }) {
             AppStoreConnect(credentials: Credentials(issuerID: "issuer", keyID: "KEY", privateKey: P256.Signing.PrivateKey()),
                             transport: fake)
         }

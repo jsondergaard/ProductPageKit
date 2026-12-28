@@ -1,9 +1,10 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
-// ProductPageKit keeps an app's App Store product page and Google Play
-// listing in its repository: screenshots, videos, text metadata, release
-// notes and in-app products. It also uploads the app's builds to TestFlight.
+// ProductPageKit keeps an app's App Store product page and its Google Play
+// and Amazon Appstore listings in its repository: screenshots, videos, text
+// metadata, release notes and in-app products. It also uploads the app's
+// builds to TestFlight.
 //
 // - ProductPageKitCapture: what an app links, DEBUG only. Its scenes, the
 //   director that moves between them, and the ready signal. Built on
@@ -13,15 +14,17 @@ import PackageDescription
 //   canvas, device bezels, text columns, grain, and the video compositor.
 //   Knows nothing of App Store Connect or projects.
 // - ProductPageKitCore: project configuration, store locales and platforms,
-//   the frame and motion themes, the String Catalog, Apple's field limits,
+//   the frame and motion themes, the String Catalog, the stores' limits,
 //   the product catalogue, the StoreKit configuration file and the cache.
 //   No network.
-// - ProductPageKitHTTP: what both stores' clients share: sending a request
-//   again while a store is busy.
+// - ProductPageKitHTTP: what the stores' clients share: sending a request
+//   again while a store is busy, and calling a JSON API with an access token.
 // - ProductPageKitASC: the App Store Connect API client, generated from
 //   Apple's OpenAPI document, and the operations built on it.
 // - ProductPageKitPlay: the Google Play Developer Publishing API client: a
 //   service account's tokens, edits, listings and images.
+// - ProductPageKitAmazon: the Amazon App Submission API client: a security
+//   profile's tokens, the edit of the next version, listings and images.
 // - ProductPageKitRunner: builds the app, drives simulators and the Mac app
 //   through the control protocol and Android emulators and devices through
 //   adb, and writes raw captures to the cache. It also archives the app and
@@ -52,8 +55,14 @@ let package = Package(
         .target(name: "ProductPageKitCapture", dependencies: ["ProductPageKitControl"], swiftSettings: settings),
         .target(name: "ProductPageKitFrames", swiftSettings: settings),
         .target(name: "ProductPageKitCore", dependencies: ["ProductPageKitFrames"], swiftSettings: settings),
-        .target(name: "ProductPageKitHTTP", dependencies: [.product(name: "HTTPTypes", package: "swift-http-types")],
-                swiftSettings: settings),
+        .target(
+            name: "ProductPageKitHTTP",
+            dependencies: [
+                .product(name: "HTTPTypes", package: "swift-http-types"),
+                .product(name: "HTTPTypesFoundation", package: "swift-http-types"),
+            ],
+            swiftSettings: settings
+        ),
         .target(
             name: "ProductPageKitASC",
             dependencies: [
@@ -66,16 +75,8 @@ let package = Package(
             swiftSettings: settings,
             plugins: [.plugin(name: "OpenAPIGenerator", package: "swift-openapi-generator")]
         ),
-        .target(
-            name: "ProductPageKitPlay",
-            dependencies: [
-                "ProductPageKitCore",
-                "ProductPageKitHTTP",
-                .product(name: "HTTPTypes", package: "swift-http-types"),
-                .product(name: "HTTPTypesFoundation", package: "swift-http-types"),
-            ],
-            swiftSettings: settings
-        ),
+        .target(name: "ProductPageKitPlay", dependencies: ["ProductPageKitCore", "ProductPageKitHTTP"], swiftSettings: settings),
+        .target(name: "ProductPageKitAmazon", dependencies: ["ProductPageKitCore", "ProductPageKitHTTP"], swiftSettings: settings),
         .target(
             name: "ProductPageKitRunner",
             dependencies: ["ProductPageKitCore", "ProductPageKitControl"],
@@ -88,6 +89,7 @@ let package = Package(
                 "ProductPageKitFrames",
                 "ProductPageKitASC",
                 "ProductPageKitPlay",
+                "ProductPageKitAmazon",
                 "ProductPageKitRunner",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
@@ -97,9 +99,10 @@ let package = Package(
         .testTarget(name: "ProductPageKitCaptureTests",
                     dependencies: ["ProductPageKitCapture", "ProductPageKitControl", "ProductPageKitCore", "ProductPageKitTestSupport"]),
         // Golden image comparison, shared by the test targets that draw, and
-        // an in-memory Google Play.
+        // an in-memory Google Play and Amazon Appstore.
         .target(name: "ProductPageKitTestSupport",
-                dependencies: ["ProductPageKitCore", "ProductPageKitPlay", .product(name: "HTTPTypes", package: "swift-http-types")],
+                dependencies: ["ProductPageKitCore", "ProductPageKitHTTP", "ProductPageKitPlay", "ProductPageKitAmazon",
+                               .product(name: "HTTPTypes", package: "swift-http-types")],
                 path: "Tests/Support", swiftSettings: settings),
         // `Golden` reads its images from beside the test's source, not a bundle.
         .testTarget(name: "ProductPageKitFramesTests", dependencies: ["ProductPageKitFrames", "ProductPageKitTestSupport"],
@@ -124,6 +127,11 @@ let package = Package(
                            .product(name: "HTTPTypes", package: "swift-http-types")]
         ),
         .testTarget(
+            name: "ProductPageKitAmazonTests",
+            dependencies: ["ProductPageKitAmazon", "ProductPageKitCore", "ProductPageKitHTTP", "ProductPageKitTestSupport",
+                           .product(name: "HTTPTypes", package: "swift-http-types")]
+        ),
+        .testTarget(
             name: "ProductPageKitTests",
             dependencies: [
                 "ProductPageKit",
@@ -132,6 +140,7 @@ let package = Package(
                 "ProductPageKitTestSupport",
                 "ProductPageKitASC",
                 "ProductPageKitPlay",
+                "ProductPageKitAmazon",
                 .product(name: "HTTPTypes", package: "swift-http-types"),
                 .product(name: "OpenAPIRuntime", package: "swift-openapi-runtime"),
             ],

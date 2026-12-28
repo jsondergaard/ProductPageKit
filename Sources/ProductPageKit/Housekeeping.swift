@@ -15,9 +15,8 @@ extension Commands {
         let project = session.project
         let platforms = try session.platforms(platforms)
         let locales = try session.locales(locales)
-        let destination = URL(filePath: directory, directoryHint: .isDirectory,
-                              relativeTo: URL(filePath: base, directoryHint: .isDirectory)).standardizedFileURL
-        var files: [(URL, String)] = try await frameScreenshots(session, platforms: platforms, locales: locales)
+        let destination = destination(directory, from: base)
+        var files: [(source: URL, path: String)] = try await frameScreenshots(session, platforms: platforms, locales: locales)
             .screenshots.map { ($0.url, $0.exportPath) }
         if project.videos != nil, platforms.contains(where: { $0.storePlatform == .iOS }) {
             files += try await renderVideos(session, locales: locales).videos
@@ -36,13 +35,25 @@ extension Commands {
         if !uncaptured.isEmpty {
             throw Stopped(description: "Not captured yet, so `screenshots capture` first: \(uncaptured.joined(separator: ", ")).")
         }
+        try copy(files, to: destination)
+        session.console.print("Exported \(counted(files.count, "file")) to \(destination.path).")
+    }
+
+    /// The directory a command line names, relative to `base` unless it is
+    /// absolute.
+    static func destination(_ directory: String, from base: String) -> URL {
+        URL(filePath: directory, directoryHint: .isDirectory,
+            relativeTo: URL(filePath: base, directoryHint: .isDirectory)).standardizedFileURL
+    }
+
+    /// Copies each file to its path in `destination`, over one already there.
+    static func copy(_ files: [(source: URL, path: String)], to destination: URL) throws {
         for (source, path) in files {
             let target = destination.appending(path: path)
             try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? FileManager.default.removeItem(at: target)
             try FileManager.default.copyItem(at: source, to: target)
         }
-        session.console.print("Exported \(counted(files.count, "file")) to \(destination.path).")
     }
 
     /// What each part of the app's cache holds.

@@ -70,6 +70,11 @@ struct CaptionReader {
         return .success(caption)
     }
 
+    /// What a frame shows as its caption, empty for a graphic without words.
+    mutating func caption(for frame: FrameSubject, locale: StoreLocale) -> Result<Caption, MissingHeadline> {
+        copy.project.captionSubject(frame).map { caption($0, locale: locale) } ?? .success(Caption(headline: ""))
+    }
+
     struct MissingHeadline: Error, CustomStringConvertible {
         let description: String
     }

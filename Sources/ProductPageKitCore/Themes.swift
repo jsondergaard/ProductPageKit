@@ -211,9 +211,7 @@ public struct Caption: Hashable, Sendable {
     /// A checklist line's items: one per line, blank lines and surrounding
     /// spaces dropped.
     static func items(_ checklist: String?) -> [String] {
-        (checklist ?? "").split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
+        Field.lines(of: checklist ?? "")
     }
 }
 

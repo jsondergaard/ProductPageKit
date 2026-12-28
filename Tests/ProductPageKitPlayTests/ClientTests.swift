@@ -86,7 +86,7 @@ import Testing
     @Test func anErrorCarriesGooglesMessage() async throws {
         let edit = try await api(FakeGooglePlay()).edit(packageName: FakeGooglePlay.packageName)
         await #expect { try await edit.patchListing(language: "fi-FI", PlayListing.Text(title: "Esimerkki")) } throws: { error in
-            (error as? PlayError)?.status == 404 && (error as? PlayError)?.message == "no listing for fi-FI"
+            (error as? StoreAPIError)?.status == 404 && (error as? StoreAPIError)?.message == "no listing for fi-FI"
         }
     }
 
@@ -100,7 +100,7 @@ import Testing
         #expect(try await edit.listings().isEmpty)
         #expect(waits.all == [.seconds(2)])
         fake.fail("POST", "/phoneScreenshots")
-        await #expect(throws: PlayError.self) {
+        await #expect(throws: StoreAPIError.self) {
             try await edit.upload(Data([1]), contentType: "image/png", language: "en-US", type: .phoneScreenshots)
         }
         #expect(waits.all == [.seconds(2)])

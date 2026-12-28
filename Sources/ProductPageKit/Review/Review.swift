@@ -16,7 +16,14 @@ struct ReviewState: Codable, Equatable {
         let key: String
         let title: String
         let maxLength: Int?
+        /// What `maxLength` counts: `characters` or `bytes`.
+        let unit: String
+        let maxLines: Int?
         let translatable: Bool
+        /// Who the field is written for.
+        let store: String
+        /// The locales that store has a listing in.
+        let locales: [String]
         /// The catalog's comment: how to write this field.
         let comment: String?
     }
@@ -66,8 +73,8 @@ struct ReviewState: Codable, Equatable {
         let name: String
         let width: Int
         let height: Int
-        /// Each position's caption lines, by catalog key; empty without a
-        /// theme.
+        /// Each position's caption lines, by catalog key: none for a graphic
+        /// without words, and no positions without a theme.
         let captions: [[String]]
     }
 
@@ -100,6 +107,8 @@ actor Review {
     /// A screenshot in one locale, framed as asked for, or why it could not be.
     struct Screenshot: Codable, Equatable {
         let locale: String
+        /// Whether the strip's store has a listing in the locale.
+        let listed: Bool
         let position: Int
         /// Nil when it could not be framed.
         let url: String?
@@ -219,8 +228,9 @@ actor Review {
             revision: try revision(),
             locales: project.locales.map { ReviewState.Locale(code: $0.code, store: $0.store) },
             fields: copy.fields.map {
-                ReviewState.FieldInfo(key: $0.key, title: $0.title, maxLength: $0.maxLength, translatable: $0.isTranslatable,
-                                      comment: copy.catalog.strings[$0.key]?.comment)
+                ReviewState.FieldInfo(key: $0.key, title: $0.title, maxLength: $0.maxLength, unit: $0.unit.rawValue, maxLines: $0.maxLines,
+                                      translatable: $0.isTranslatable, store: $0.store.name,
+                                      locales: project.locales(in: $0.store).map(\.code), comment: copy.catalog.strings[$0.key]?.comment)
             },
             values: copy.catalog.strings.mapValues { entry in
                 (entry.localizations ?? [:]).compactMapValues { localization in
@@ -256,15 +266,15 @@ actor Review {
             Section(id: "app-review", group: "Copy", title: "App Review", kind: .copy,
                     fields: copy.fields.filter { [Field.reviewNotes, .productReviewNote].contains($0) }.map(\.key)),
         ]
-        if project.play != nil {
-            sections.insert(Section(id: "play-listing", group: "Copy", title: "Google Play", kind: .copy,
-                                    fields: Field.playListing.map(\.key)), at: 2)
-        }
+        sections.insert(contentsOf: [Store.googlePlay, .amazonAppstore].filter(project.isListed).map { store in
+            Section(id: Self.sectionPrefix(store) + "listing", group: "Copy", title: store.name, kind: .copy,
+                    fields: Field.listing(in: store).map(\.key))
+        }, at: 2)
         for store in Store.allCases {
             let platforms = project.platforms(in: store).filter { !$0.shots.isEmpty }
             guard !platforms.isEmpty else { continue }
-            sections.append(Section(id: store == .appStore ? "screenshots" : "play-screenshots", group: "Screenshots",
-                                    title: store == .appStore ? "App Store" : "Google Play", kind: .screenshots, fields: [],
+            sections.append(Section(id: Self.sectionPrefix(store) + "screenshots", group: "Screenshots",
+                                    title: store == .appStore ? "App Store" : store.name, kind: .screenshots, fields: [],
                                     strips: platforms.map { strip($0.kind, list: .store) }))
         }
         for page in project.customPages {
@@ -288,6 +298,15 @@ actor Review {
         return sections
     }
 
+    /// What tells a store's sections from the App Store's.
+    private static func sectionPrefix(_ store: Store) -> String {
+        switch store {
+        case .appStore: ""
+        case .googlePlay: "play-"
+        case .amazonAppstore: "amazon-"
+        }
+    }
+
     /// A page's or treatment's list on each platform it is framed on.
     func strips(of listing: some ShotListing) -> [ReviewState.Strip] {
         var kinds: [Platform.Kind] = []
@@ -301,7 +320,10 @@ actor Review {
     func strip(_ kind: Platform.Kind, list: ShotList) -> ReviewState.Strip {
         let size = canvasSize(kind)
         let captions = project.listing(list, on: kind).map { listing in
-            listing.shots.map { shot in Caption.Line.allCases.map { Field.caption(listing.captionSubject(shot), $0).key } }
+            listing.shots.map { shot in
+                let subject = project.captionSubject(FrameSubject(shot, on: kind, list: list))
+                return subject.map { subject in Caption.Line.allCases.map { Field.caption(subject, $0).key } } ?? []
+            }
         }
         return ReviewState.Strip(id: Self.stripID(kind, list: list), name: kind.name, width: Int(size.width), height: Int(size.height),
                                  captions: project.frames == nil ? [] : captions ?? [])
@@ -322,15 +344,18 @@ actor Review {
         default:
             throw Stopped(description: "ask for a strip in one locale, or for one of its positions in every locale")
         }
+        let store = subjects[0].platform.store
         let report = try await frame(chosen, locales: locales)
         return locales.flatMap { locale in
             chosen.map { subject in
                 let item = FramedItem(subject, locale: locale)
+                let isListed = locale.language(in: store) != nil
                 return Screenshot(
-                    locale: locale.code, position: subjects.firstIndex(of: subject)!,
+                    locale: locale.code, listed: isListed, position: subjects.firstIndex(of: subject)!,
                     url: report.screenshots.first { FramedItem($0.subject, locale: $0.locale) == item }
                         .map { "/media/\($0.url.lastPathComponent)" },
-                    problems: report.problems.filter { $0.item == item }.map(\.reason))
+                    problems: isListed ? report.problems.filter { $0.item == item }.map(\.reason)
+                        : ["\(store.name) has no listing in \(locale.code)"])
             }
         }
     }

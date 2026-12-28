@@ -1,5 +1,6 @@
 import ArgumentParser
 public import Foundation
+public import ProductPageKitAmazon
 public import ProductPageKitASC
 public import ProductPageKitCore
 public import ProductPageKitPlay
@@ -38,8 +39,7 @@ public struct Stopped: Error, CustomStringConvertible {
 }
 
 /// What every command runs against: the project, the repository it lives in,
-/// the environment, where to print, and how to reach App Store Connect and
-/// Google Play.
+/// the environment, where to print, and how to reach each store.
 public struct Session: Sendable {
     public let project: Project
     public let root: URL
@@ -49,6 +49,7 @@ public struct Session: Sendable {
     public let cache: Cache
     let connect: @Sendable () throws -> AppStoreConnect
     let connectPlay: @Sendable () throws -> GooglePlayAPI
+    let connectAmazon: @Sendable () throws -> AmazonAppstoreAPI
 
     @TaskLocal static var current: Session?
 
@@ -60,11 +61,13 @@ public struct Session: Sendable {
         self.init(project: project, root: root, environment: environment, console: TerminalConsole(),
                   cache: Cache(bundleID: project.bundleID),
                   connectPlay: { GooglePlayAPI(credentials: try PlayCredentials(environment: environment)) },
+                  connectAmazon: { AmazonAppstoreAPI(credentials: try AmazonCredentials(environment: environment)) },
                   connect: { AppStoreConnect(credentials: try Credentials(environment: environment)) })
     }
 
     public init(project: Project, root: URL, environment: Environment, console: any Console, cache: Cache,
                 connectPlay: @escaping @Sendable () throws -> GooglePlayAPI,
+                connectAmazon: @escaping @Sendable () throws -> AmazonAppstoreAPI,
                 connect: @escaping @Sendable () throws -> AppStoreConnect) {
         self.project = project
         self.root = root
@@ -72,6 +75,7 @@ public struct Session: Sendable {
         self.console = console
         self.cache = cache
         self.connectPlay = connectPlay
+        self.connectAmazon = connectAmazon
         self.connect = connect
     }
 

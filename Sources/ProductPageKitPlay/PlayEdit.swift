@@ -1,5 +1,6 @@
 public import Foundation
 public import ProductPageKitCore
+import ProductPageKitHTTP
 
 /// One open edit of an app's listing. What it changes stays in the edit
 /// until `commit`, and `delete` throws it all away.
@@ -13,32 +14,32 @@ public struct PlayEdit: Sendable {
     /// The language a listing falls back to where it has no translation.
     public func defaultLanguage() async throws -> String? {
         struct Details: Decodable { let defaultLanguage: String? }
-        let details: Details = try await api.call(.get, path + "/details")
+        let details: Details = try await api.http.send(.get, path + "/details").decoded()
         return details.defaultLanguage
     }
 
     /// Every language's listing text.
     public func listings() async throws -> [PlayListing] {
         struct Page: Decodable { let listings: [PlayListing]? }
-        let page: Page = try await api.call(.get, path + "/listings")
+        let page: Page = try await api.http.send(.get, path + "/listings").decoded()
         return page.listings ?? []
     }
 
     /// Writes the whole of a language's listing, creating it if it has none.
     public func putListing(_ listing: PlayListing) async throws {
-        let _: PlayListing = try await api.call(.put, path + "/listings/\(listing.language)", json: try JSONEncoder().encode(listing))
+        try await api.http.send(.put, path + "/listings/\(listing.language)", body: .json(listing))
     }
 
     /// Writes the fields `text` holds of an existing language's listing,
     /// leaving the others as they are.
     public func patchListing(language: String, _ text: PlayListing.Text) async throws {
-        let _: PlayListing = try await api.call(.patch, path + "/listings/\(language)", json: try JSONEncoder().encode(text))
+        try await api.http.send(.patch, path + "/listings/\(language)", body: .json(text))
     }
 
     /// A slot's images in one language, in the order the listing shows them.
     public func images(language: String, type: PlayImageType) async throws -> [PlayImage] {
         struct Page: Decodable { let images: [PlayImage]? }
-        let page: Page = try await api.call(.get, path + "/listings/\(language)/\(type.rawValue)")
+        let page: Page = try await api.http.send(.get, path + "/listings/\(language)/\(type.rawValue)").decoded()
         return page.images ?? []
     }
 
@@ -46,32 +47,31 @@ public struct PlayEdit: Sendable {
     @discardableResult
     public func upload(_ data: Data, contentType: String, language: String, type: PlayImageType) async throws -> PlayImage {
         struct Uploaded: Decodable { let image: PlayImage }
-        let uploaded: Uploaded = try await api.call(.post, "/upload" + path + "/listings/\(language)/\(type.rawValue)",
-                                                    query: "uploadType=media", upload: (data, contentType))
+        let uploaded: Uploaded = try await api.http.send(.post, "/upload" + path + "/listings/\(language)/\(type.rawValue)",
+                                                         query: "uploadType=media", body: .init(data, contentType: contentType)).decoded()
         return uploaded.image
     }
 
     public func deleteImage(_ image: PlayImage, language: String, type: PlayImageType) async throws {
-        try await api.perform(.delete, path + "/listings/\(language)/\(type.rawValue)/\(image.id)")
+        try await api.http.send(.delete, path + "/listings/\(language)/\(type.rawValue)/\(image.id)")
     }
 
     /// Every track and its releases.
     public func tracks() async throws -> [PlayTrack] {
         struct Page: Decodable { let tracks: [PlayTrack]? }
-        let page: Page = try await api.call(.get, path + "/tracks")
+        let page: Page = try await api.http.send(.get, path + "/tracks").decoded()
         return page.tracks ?? []
     }
 
     /// Makes the edit's changes live, or, without `sendForReview`, leaves
     /// them for sending for review from the Play Console.
     public func commit(sendForReview: Bool) async throws {
-        struct Committed: Decodable {}
-        let _: Committed = try await api.call(.post, path + ":commit", query: sendForReview ? nil : "changesNotSentForReview=true")
+        try await api.http.send(.post, path + ":commit", query: sendForReview ? nil : "changesNotSentForReview=true")
     }
 
     /// Throws the edit away with everything it changed.
     public func delete() async throws {
-        try await api.perform(.delete, path)
+        try await api.http.send(.delete, path)
     }
 }
 

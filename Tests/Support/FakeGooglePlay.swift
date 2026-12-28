@@ -2,13 +2,14 @@ import CryptoKit
 public import Foundation
 public import HTTPTypes
 public import ProductPageKitCore
+public import ProductPageKitHTTP
 public import ProductPageKitPlay
 import Security
 
 /// Google Play's Publishing API and its token endpoint, in memory: edits
 /// copy the live listing, change their copy, and replace the live one when
 /// committed. Tokens are granted only to assertions the test key signed.
-public final class FakeGooglePlay: PlayTransport, @unchecked Sendable {
+public final class FakeGooglePlay: StoreTransport, @unchecked Sendable {
     public struct Image: Equatable, Sendable {
         public let id: String
         public let data: Data

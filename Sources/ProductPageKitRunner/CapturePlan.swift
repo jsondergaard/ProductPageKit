@@ -121,7 +121,7 @@ public struct CapturePlan: Sendable {
         force = request.force
         // A graphic is drawn from the others' captures, and App Review
         // screenshots are the App Store's.
-        targets = request.platforms.filter { if case .drawn = $0.capture { false } else { true } }.compactMap { platform in
+        targets = request.platforms.filter(\.capture.isTaken).compactMap { platform in
             let shots = request.shots ?? project.captures(on: platform.kind)
             let components = request.shots == nil ? project.components(on: platform.kind) : []
             // The project's tests run in the project's app, which a watch's
@@ -136,7 +136,7 @@ public struct CapturePlan: Sendable {
             // put up, which then joins the locales.
             let testing = !reviews.isEmpty || !(primary?.tests.isEmpty ?? true)
             let workers: Int = switch platform.capture {
-            case .window, .android, .drawn: 1
+            case .window, .android, .drawn, .like: 1
             case .simulator: max(1, min(request.workers ?? machine.simulators, request.locales.count + (testing ? 1 : 0)))
             }
             return Target(platform: platform, shots: shots, components: components, primary: primary,
@@ -190,7 +190,7 @@ public struct CapturePlan: Sendable {
             case .simulator(.named(let name), _): name
             case .window(let size): size.map { "a \(Int($0.width)) × \(Int($0.height)) window" } ?? "a window"
             case .android(let device, _): device.description
-            case .drawn: "nothing"
+            case .drawn, .like: "nothing"
             }
             let workers = target.workers == 1 ? "1 worker" : "\(target.workers) workers"
             var lines = ["\(target.platform.name): \(place), \(workers)"]
