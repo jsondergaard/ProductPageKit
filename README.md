@@ -914,6 +914,8 @@ Product identity:
 microsoft: MicrosoftStore(storeID: "9NBLGGH4R315"),
 ```
 
+Until a name is reserved there, `storeID: nil` frames and exports the listing.
+
 Microsoft's API changes an app that has a submission, so the first one is made
 in Partner Center, with its age ratings and packages. Its listings can come
 from the catalog: choose Export listing on the submission, then

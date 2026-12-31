@@ -210,6 +210,7 @@ enum CSV {
 
 extension Commands {
     /// The project's listing, or a stop when it has none.
+    @discardableResult
     static func microsoft(_ session: Session) throws -> MicrosoftStore {
         guard let microsoft = session.project.microsoft else {
             throw Stopped(description: "The project has no Microsoft Store listing (Project.microsoft).")
@@ -217,14 +218,22 @@ extension Commands {
         return microsoft
     }
 
+    /// The Store ID its API knows the listing by, or a stop before the app has one.
+    private static func storeID(_ session: Session) throws -> String {
+        guard let storeID = try microsoft(session).storeID else {
+            throw Stopped(description: "Project.microsoft names no Store ID, which Partner Center gives the app with its name. `microsoft export` works without one.")
+        }
+        return storeID
+    }
+
     /// The app's pending submission, or else its published one, and whether
     /// it is pending.
-    private static func latest(_ api: MicrosoftStoreAPI, _ microsoft: MicrosoftStore) async throws -> (submission: MicrosoftSubmission, isPending: Bool) {
-        let submissions = try await api.submissions(storeID: microsoft.storeID)
+    private static func latest(_ api: MicrosoftStoreAPI, _ storeID: String) async throws -> (submission: MicrosoftSubmission, isPending: Bool) {
+        let submissions = try await api.submissions(storeID: storeID)
         guard let id = submissions.pending ?? submissions.published else {
-            throw Stopped(description: "\(microsoft.storeID) has no submission yet. The first is made in Partner Center, with its age ratings; `microsoft export` writes its listings to import there.")
+            throw Stopped(description: "\(storeID) has no submission yet. The first is made in Partner Center, with its age ratings; `microsoft export` writes its listings to import there.")
         }
-        return (try await api.submission(id, storeID: microsoft.storeID), submissions.pending != nil)
+        return (try await api.submission(id, storeID: storeID), submissions.pending != nil)
     }
 
     /// Plans against the app's pending submission, or the published one when
@@ -233,16 +242,16 @@ extension Commands {
     /// unless everything is saved. Never submits it.
     static func revise(_ session: Session, options: WriteOptions,
                        plan: @Sendable (MicrosoftEdit) async throws -> MicrosoftPlan) async throws {
-        let microsoft = try microsoft(session)
+        let storeID = try storeID(session)
         let api = try session.connectMicrosoft()
-        let (submission, isPending) = try await latest(api, microsoft)
+        let (submission, isPending) = try await latest(api, storeID)
         guard !isPending || !submission.isWithMicrosoft else {
             throw Stopped(description: "The app's submission is with Microsoft (\(submission.status)). Wait until it is published, or cancel it in Partner Center.")
         }
         let images = session.cache.microsoftImages
         let plan = try await plan(MicrosoftEdit(submission, images: images))
         guard try session.confirm(plan, options: options) else { return }
-        let target = isPending ? submission : try await api.createSubmission(storeID: microsoft.storeID)
+        let target = isPending ? submission : try await api.createSubmission(storeID: storeID)
         do {
             let edit = MicrosoftEdit(target, images: images)
             try await session.apply(plan, to: edit)
@@ -266,7 +275,7 @@ extension Commands {
     /// Frames, then makes each image slot hold exactly the framed images.
     static func pushMicrosoftScreenshots(_ session: Session, platforms: String, locales: String, options: WriteOptions) async throws {
         try session.checkProject()
-        _ = try microsoft(session)
+        try microsoft(session)
         let framed = try await frameListing(session, platforms: platforms, locales: locales, store: .microsoftStore)
         try await revise(session, options: options) { edit in try await MicrosoftImagesPlanner(framed: framed, edit: edit).plan() }
     }
@@ -276,10 +285,10 @@ extension Commands {
     /// nothing.
     static func microsoftStatus(_ session: Session) async throws {
         try session.checkProject()
-        let microsoft = try microsoft(session)
+        let storeID = try storeID(session)
         let copy = try session.copy()
-        let (submission, isPending) = try await latest(try session.connectMicrosoft(), microsoft)
-        session.console.print("\(microsoft.storeID), \(isPending ? "pending submission, \(submission.status)" : "published; a push starts a new submission")")
+        let (submission, isPending) = try await latest(try session.connectMicrosoft(), storeID)
+        session.console.print("\(storeID), \(isPending ? "pending submission, \(submission.status)" : "published; a push starts a new submission")")
         try await ListingPlanner(copy: copy, locales: session.project.locales, edit: MicrosoftEdit(submission, images: session.cache.microsoftImages))
             .printStatus(session.console)
     }
@@ -287,13 +296,13 @@ extension Commands {
     /// Asks, and hands the pending submission in for certification.
     static func submitMicrosoft(_ session: Session, options: WriteOptions) async throws {
         try session.checkProject()
-        let microsoft = try microsoft(session)
+        let storeID = try storeID(session)
         let api = try session.connectMicrosoft()
-        let (submission, isPending) = try await latest(api, microsoft)
-        guard isPending else { throw Stopped(description: "\(microsoft.storeID) has no pending submission to hand in.") }
+        let (submission, isPending) = try await latest(api, storeID)
+        guard isPending else { throw Stopped(description: "\(storeID) has no pending submission to hand in.") }
         guard !submission.isWithMicrosoft else { throw Stopped(description: "The submission is with Microsoft already (\(submission.status)).") }
         let plan = WritePlan<MicrosoftStoreAPI>(changes: [WriteChange(
-            action: .submit, subject: "\(microsoft.storeID)'s pending submission",
+            action: .submit, subject: "\(storeID)'s pending submission",
             lines: ["everything in it, the app's packages included; nothing can change it while Microsoft certifies it"]
         ) { api in _ = try await api.commit(submission) }])
         guard try session.confirm(plan, options: options) else { return }
@@ -309,7 +318,7 @@ extension Commands {
     static func exportMicrosoft(_ session: Session, listings exported: String, to directory: String, locales: String = "",
                                 from base: String = FileManager.default.currentDirectoryPath) async throws {
         try session.checkProject()
-        _ = try microsoft(session)
+        try microsoft(session)
         let copy = try session.copy()
         try copy.problems().check()
         var file = try MicrosoftListingsFile(String(contentsOf: destination(exported, from: base), encoding: .utf8))

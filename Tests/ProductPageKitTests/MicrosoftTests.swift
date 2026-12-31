@@ -111,6 +111,13 @@ private func names(inArchive data: Data, _ fixture: Fixture) async throws -> [St
         await #expect { try await push(try Fixture()) } throws: { "\($0)" == "The project has no Microsoft Store listing (Project.microsoft)." }
     }
 
+    @Test func anAppWithoutAStoreIDIsNotPushed() async throws {
+        let fixture = try microsoftFixture()
+        fixture.project.microsoft = MicrosoftStore(storeID: nil)
+        await #expect(throws: Stopped.self) { try await push(fixture) }
+        #expect(fixture.microsoft.submission == nil)
+    }
+
     @Test func copyOverALimitStopsBeforeAnyRequest() async throws {
         let fixture = try microsoftFixture()
         try fixture.updateCopy { $0.set(String(repeating: "x", count: 31), field: .microsoftSearchTerms, locale: fixture.en) }

@@ -27,6 +27,8 @@ private func microsoftProject(_ command: CaptureCommand = CaptureCommand(run: "c
         var example = microsoftProject()
         example.microsoft = nil
         #expect(example.problems() == ["the Windows goes to Microsoft Store, and Project.microsoft is not set"])
+        example.microsoft = MicrosoftStore(storeID: nil)
+        #expect(example.problems() == [])
         example.microsoft = MicrosoftStore(storeID: "")
         #expect(example.problems() == ["Project.microsoft names no Store ID"])
         #expect(microsoftProject(CaptureCommand(run: "")).problems() == ["Windows names no command that captures it"])

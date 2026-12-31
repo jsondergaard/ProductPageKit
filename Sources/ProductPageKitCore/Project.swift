@@ -486,7 +486,7 @@ extension Project {
         }
         if play?.packageName.isEmpty == true { problems.append("Project.play names no package") }
         if amazon?.appID.isEmpty == true { problems.append("Project.amazon names no app") }
-        if microsoft?.storeID.isEmpty == true { problems.append("Project.microsoft names no Store ID") }
+        if microsoft?.storeID?.isEmpty == true { problems.append("Project.microsoft names no Store ID") }
         return problems
     }
 
@@ -567,10 +567,11 @@ public struct AmazonAppstore: Sendable {
 /// The app's Microsoft Store listing.
 public struct MicrosoftStore: Sendable {
     /// The Store ID Partner Center shows under Product identity:
-    /// `9NBLGGH4R315`.
-    public var storeID: String
+    /// `9NBLGGH4R315`. Nil until a name is reserved for the app there: its
+    /// listing can be framed and exported, and not pushed.
+    public var storeID: String?
 
-    public init(storeID: String) {
+    public init(storeID: String?) {
         self.storeID = storeID
     }
 }

@@ -173,7 +173,7 @@ enum Commands {
                 checks.append(DoctorCheck(.warning, "Amazon credentials: \(error) `amazon export` works without them."))
             }
         }
-        if session.project.microsoft != nil {
+        if session.project.microsoft?.storeID != nil {
             do {
                 _ = try MicrosoftCredentials(environment: session.environment)
                 checks.append(DoctorCheck(.ok, "Microsoft Store credentials are set"))
