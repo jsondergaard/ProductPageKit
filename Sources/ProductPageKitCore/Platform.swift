@@ -57,6 +57,10 @@ public struct Platform: Sendable {
         case amazonSmallIcon = "amazonsmallicon"
         /// The 1024 × 500 image Amazon promotes the app with.
         case amazonPromo = "amazonpromo"
+        /// The desktop app on Windows, whose window is the whole screenshot.
+        case windows = "windows"
+        /// The 300 × 300 tile the Microsoft Store shows the app as.
+        case microsoftIcon = "microsofticon"
 
         public var name: String {
             switch self {
@@ -80,6 +84,8 @@ public struct Platform: Sendable {
             case .amazonLargeIcon: "Amazon large icon"
             case .amazonSmallIcon: "Amazon small icon"
             case .amazonPromo: "Amazon promotional image"
+            case .windows: "Windows"
+            case .microsoftIcon: "Microsoft Store icon"
             }
         }
 
@@ -145,15 +151,26 @@ public struct Platform: Sendable {
             }
         }
 
+        /// The Microsoft Store listing's image slot, or nil for another store.
+        public var microsoftImageType: MicrosoftImageType? {
+            switch self {
+            case .windows: .screenshots
+            case .microsoftIcon: .icon
+            default: nil
+            }
+        }
+
         /// The listing's image slot, or nil for the App Store, whose
         /// screenshot sets go by `displayType`.
-        public var slot: (any ImageSlot)? { playImageType ?? amazonImageType }
+        public var slot: (any ImageSlot)? { playImageType ?? amazonImageType ?? microsoftImageType }
 
         /// Whether a frame has words, from the catalog. The app's icons and
-        /// the picture behind its page on Fire TV have none.
+        /// the picture behind its page on Fire TV have none, nor do Windows
+        /// screenshots, which Microsoft asks to show the app without added
+        /// logos or messages.
         public var showsCaption: Bool {
             switch self {
-            case .fireTVIcon, .fireTVBackground, .amazonLargeIcon, .amazonSmallIcon: false
+            case .fireTVIcon, .fireTVBackground, .amazonLargeIcon, .amazonSmallIcon, .windows, .microsoftIcon: false
             default: true
             }
         }
@@ -206,13 +223,15 @@ public struct Platform: Sendable {
             case .iPad: .iPad
             case .iPhoneDuo: .iPhoneDuo
             case .appleWatch: .appleWatch
-            case .mac: .mac
+            // Both are windows.
+            case .mac, .windows: .mac
             case .appleTV: .appleTV
             case .androidPhone: .androidPhone
             case .androidTablet7, .androidTablet10, .fireTablet: .androidTablet
             case .androidTV, .fireTV: .androidTV
             case .wear: .wear
-            case .featureGraphic, .tvBanner, .fireTVIcon, .fireTVBackground, .amazonLargeIcon, .amazonSmallIcon, .amazonPromo: nil
+            case .featureGraphic, .tvBanner, .fireTVIcon, .fireTVBackground, .amazonLargeIcon, .amazonSmallIcon, .amazonPromo,
+                 .microsoftIcon: nil
             }
         }
     }
@@ -226,6 +245,8 @@ public struct Platform: Sendable {
         /// An Android emulator or device, driven over adb, running `app`, or
         /// `Project.android` when it is nil.
         case android(AndroidDevice, app: AndroidApp?)
+        /// Wherever a command of the project's takes them.
+        case command(CaptureCommand)
         /// Nothing: a graphic a theme draws from other platforms' captures.
         case drawn
         /// Nothing: its shots are framed as the theme frames them on another
@@ -235,7 +256,7 @@ public struct Platform: Sendable {
         /// Whether a run takes captures of the platform.
         public var isTaken: Bool {
             switch self {
-            case .simulator, .window, .android: true
+            case .simulator, .window, .android, .command: true
             case .drawn, .like: false
             }
         }
@@ -378,6 +399,17 @@ public struct Platform: Sendable {
         Platform(kind: .amazonPromo, shots: [shot], capture: .like(platform))
     }
 
+    /// The desktop app on Windows, captured by `command`.
+    public static func windows(_ command: CaptureCommand, shots: [Shot] = []) -> Platform {
+        Platform(kind: .windows, shots: shots, capture: .command(command))
+    }
+
+    /// The Microsoft Store's icon, which the theme draws as `shot` without a
+    /// caption.
+    public static func microsoftIcon(_ shot: Shot = "microsoftIcon") -> Platform {
+        Platform(kind: .microsoftIcon, shots: [shot], capture: .drawn)
+    }
+
     /// The folder its screenshots live in, and its name on the command line.
     public var id: String { kind.rawValue }
     public var name: String { kind.name }
@@ -399,6 +431,7 @@ public struct Platform: Sendable {
         if case .android(let device, _) = capture, device.name.isEmpty {
             problems.append("\(name) names no Android emulator or device")
         }
+        if case .command(let command) = capture, command.run.isEmpty { problems.append("\(name) names no command that captures it") }
         if let app = xcodeApp, app.scheme.isEmpty || app.bundleID.isEmpty {
             problems.append("\(name) names no scheme or bundle id for its app")
         }
@@ -415,6 +448,72 @@ public struct XcodeApp: Hashable, Sendable {
     public init(scheme: String, bundleID: String) {
         self.scheme = scheme
         self.bundleID = bundleID
+    }
+}
+
+/// A command of the project's that captures a platform ProductPageKit does
+/// not drive itself, such as an app on another machine.
+///
+/// It runs once for everything a run takes, at the repository root, with
+/// `PRODUCTPAGE_REQUEST` naming a JSON file (`CaptureCommand.Request`) and
+/// `PRODUCTPAGE_CAPTURES` the folder it leaves `<locale code>/<file>` in for
+/// each scene. The project's capture files are served on this Mac meanwhile.
+public struct CaptureCommand: Hashable, Sendable {
+    /// The shell command.
+    public var run: String
+    /// A shell command that prints what changes when the app does, such as a
+    /// digest of its sources. A capture is kept while it prints the same;
+    /// nil takes every capture each time.
+    public var version: String?
+    /// The size of a capture in pixels, or the store's own when nil.
+    public var size: CGSize?
+
+    public init(run: String, version: String? = nil, size: CGSize? = nil) {
+        self.run = run
+        self.version = version
+        self.size = size
+    }
+
+    /// What a run asks the command for.
+    public struct Request: Codable, Equatable, Sendable {
+        public struct Scene: Codable, Equatable, Sendable {
+            public let scene: String
+            public let variant: String?
+            /// The PNG's name.
+            public let file: String
+        }
+
+        public struct Locale: Codable, Equatable, Sendable {
+            /// The folder its captures go in.
+            public let code: String
+            /// The language the app runs in.
+            public let app: String
+            public let scenes: [Scene]
+        }
+
+        public let platform: String
+        /// In pixels.
+        public let width: Int
+        public let height: Int
+        /// `light` or `dark`.
+        public let appearance: String
+        /// The port on this Mac the project's capture files are served on.
+        public let filesPort: UInt16?
+        public let locales: [Locale]
+
+        public init(_ platform: Platform, size: CGSize, appearance: Appearance, filesPort: UInt16?,
+                    locales: [(locale: StoreLocale, shots: [Shot])]) {
+            self.platform = platform.id
+            width = Int(size.width)
+            height = Int(size.height)
+            self.appearance = appearance.rawValue
+            self.filesPort = filesPort
+            self.locales = locales.map { locale, shots in
+                Locale(code: locale.code, app: locale.app, scenes: shots.map { shot in
+                    Scene(scene: shot.scene, variant: shot.variant, file: platform.fileName(for: shot) + ".png")
+                })
+            }
+        }
     }
 }
 
@@ -446,6 +545,7 @@ extension Platform.Capture: CustomStringConvertible {
         case .simulator: "on a simulator"
         case .window: "in a Mac window"
         case .android(let device, _): "on \(device)"
+        case .command(let command): "by `\(command.run)`"
         case .drawn: "by a theme alone"
         case .like(let kind): "as the \(kind.name) is"
         }

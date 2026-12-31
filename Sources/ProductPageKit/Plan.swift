@@ -8,8 +8,7 @@ enum Ref: Hashable, Sendable {
 }
 
 /// One write a command will make, described before it is made, and made
-/// against `Context`: App Store Connect's `Run`, or a Google Play or Amazon
-/// edit.
+/// against `Context`: App Store Connect's `Run`, or another store's edit.
 struct WriteChange<Context: Sendable>: Sendable {
     enum Action: String, Sendable {
         case create, update, upload, replace, place, submit

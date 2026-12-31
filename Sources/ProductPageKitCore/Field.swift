@@ -5,7 +5,7 @@ import Foundation
 ///
 /// The caps are the stores'. App Store Connect enforces them at submission
 /// against the whole update, and the rejection names neither the field nor
-/// the locale; Google Play and Amazon refuse the edit. So `metadata check`
+/// the locale; the other stores refuse the edit. So `metadata check`
 /// holds every value to them first.
 public struct Field: Hashable, Sendable {
     /// What a cap counts.
@@ -34,6 +34,9 @@ public struct Field: Hashable, Sendable {
     /// The most lines the store takes in a field that holds one item per
     /// line, or nil for any other.
     public let maxLines: Int?
+    /// The store's cap on each of those lines, in characters, or nil where it
+    /// names none.
+    public let maxLineLength: Int?
     /// The store that holds it and caps it. A caption's is the App Store's,
     /// whose screenshots most captions are drawn on.
     public let store: Store
@@ -46,13 +49,14 @@ public struct Field: Hashable, Sendable {
     /// the catalog has none for this one.
     public let fallbacks: [Field]
 
-    init(_ key: String, title: String, maxLength: Int?, unit: Unit = .characters, maxLines: Int? = nil, store: Store = .appStore,
-         translatable: Bool = true, required: Bool = true, fallbacks: [Field] = []) {
+    init(_ key: String, title: String, maxLength: Int?, unit: Unit = .characters, maxLines: Int? = nil, maxLineLength: Int? = nil,
+         store: Store = .appStore, translatable: Bool = true, required: Bool = true, fallbacks: [Field] = []) {
         self.key = key
         self.title = title
         self.maxLength = maxLength
         self.unit = unit
         self.maxLines = maxLines
+        self.maxLineLength = maxLineLength
         self.fallbacks = fallbacks
         self.store = store
         isTranslatable = translatable
@@ -62,7 +66,8 @@ public struct Field: Hashable, Sendable {
     /// The comment a new catalog entry gets, which Xcode's editor shows
     /// beside the key.
     public var comment: String {
-        let limits = [maxLength.map { "up to \($0) \(unit.rawValue)" }, maxLines.map { "one per line, up to \($0)" }].compactMap { $0 }
+        let limits = [maxLength.map { "up to \($0) \(unit.rawValue)" }, maxLines.map { "one per line, up to \($0)" },
+                      maxLineLength.map { "up to \($0) characters each" }].compactMap { $0 }
         let instead = fallbacks.isEmpty ? "" : " Without a source value, \(fallbacks.map(\.key).joined(separator: " or ")) is sent."
         return ([title] + limits).joined(separator: ", ") + "." + instead
     }
@@ -75,9 +80,14 @@ public struct Field: Hashable, Sendable {
         if let maxLength, length > maxLength {
             excesses.append("\(length) \(unit.rawValue), \(store.name) caps \(title) at \(maxLength)")
         }
-        let lines = Self.lines(of: value).count
-        if let maxLines, lines > maxLines {
-            excesses.append("\(lines) lines, \(store.name) caps \(title) at \(maxLines)")
+        let lines = Self.lines(of: value)
+        if let maxLines, lines.count > maxLines {
+            excesses.append("\(lines.count) lines, \(store.name) caps \(title) at \(maxLines)")
+        }
+        if let maxLineLength {
+            for line in lines where line.count > maxLineLength {
+                excesses.append("\(line.count) characters in \"\(line)\", \(store.name) caps each of \(title) at \(maxLineLength)")
+            }
         }
         return excesses
     }
@@ -156,12 +166,33 @@ public struct Field: Hashable, Sendable {
     public static let amazonListing: [Field] = [.amazonTitle, .amazonShortDescription, .amazonLongDescription, .amazonFeatureBullets,
                                                 .amazonKeywords, .amazonReleaseNotes]
 
+    /// One of the names reserved for the app in Partner Center, so never
+    /// another store's longer title.
+    public static let microsoftTitle = Field("microsoft.title", title: "Microsoft Store title, a name reserved in Partner Center",
+                                             maxLength: 255, store: .microsoftStore)
+    /// Some views show the first 270 characters alone.
+    public static let microsoftShortDescription = Field("microsoft.shortDescription", title: "Microsoft Store short description",
+                                                        maxLength: 1000, store: .microsoftStore, required: false)
+    public static let microsoftDescription = Field("microsoft.description", title: "Microsoft Store description", maxLength: 10_000,
+                                                   store: .microsoftStore)
+    public static let microsoftFeatures = Field("microsoft.features", title: "Microsoft Store product features", maxLength: nil,
+                                                maxLines: 20, maxLineLength: 200, store: .microsoftStore, required: false)
+    public static let microsoftSearchTerms = Field("microsoft.searchTerms", title: "Microsoft Store search terms", maxLength: nil,
+                                                   maxLines: 7, maxLineLength: 30, store: .microsoftStore, required: false)
+    public static let microsoftReleaseNotes = Field("microsoft.releaseNotes", title: "Microsoft Store what's new", maxLength: 1500,
+                                                    store: .microsoftStore, required: false)
+
+    /// The Microsoft Store listing's text, in Partner Center's order.
+    public static let microsoftListing: [Field] = [.microsoftTitle, .microsoftDescription, .microsoftReleaseNotes, .microsoftFeatures,
+                                                   .microsoftSearchTerms, .microsoftShortDescription]
+
     /// The text of `store`'s listing.
     public static func listing(in store: Store) -> [Field] {
         switch store {
         case .appStore: listing
         case .googlePlay: playListing
         case .amazonAppstore: amazonListing
+        case .microsoftStore: microsoftListing
         }
     }
 }

@@ -84,7 +84,7 @@ extension Commands {
 
     static func cacheParts(_ cache: Cache) -> [(String, URL)] {
         [("build", cache.derivedData), ("captures", cache.directory.appending(path: "raw")),
-         ("review", cache.directory.appending(path: "review")), ("framed", cache.framed), ("videos", cache.videos),
+         ("review", cache.directory.appending(path: "review")), ("framed", cache.framed), ("videos", cache.videos), ("microsoft", cache.microsoftImages),
          ("logs", cache.logs)]
     }
 

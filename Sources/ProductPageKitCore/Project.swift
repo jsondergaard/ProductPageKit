@@ -60,6 +60,9 @@ public struct Project: Sendable {
     /// The Amazon Appstore listing, which the Fire TV, Fire tablet and
     /// Amazon platforms and the `amazon.` copy are published to.
     public var amazon: AmazonAppstore?
+    /// The Microsoft Store listing, which the Windows platform, the Microsoft
+    /// Store icon and the `microsoft.` copy are published to.
+    public var microsoft: MicrosoftStore?
 
     public init(
         name: String,
@@ -86,7 +89,8 @@ public struct Project: Sendable {
         builds: Builds? = nil,
         android: AndroidApp? = nil,
         play: GooglePlay? = nil,
-        amazon: AmazonAppstore? = nil
+        amazon: AmazonAppstore? = nil,
+        microsoft: MicrosoftStore? = nil
     ) {
         self.name = name
         self.bundleID = bundleID
@@ -113,6 +117,7 @@ public struct Project: Sendable {
         self.android = android
         self.play = play
         self.amazon = amazon
+        self.microsoft = microsoft
     }
 
     public var primaryLocale: StoreLocale { locales[0] }
@@ -137,6 +142,7 @@ public struct Project: Sendable {
         case .appStore: true
         case .googlePlay: play != nil
         case .amazonAppstore: amazon != nil
+        case .microsoftStore: microsoft != nil
         }
     }
 
@@ -357,6 +363,7 @@ public struct Project: Sendable {
             }
         }
         problems += androidProblems()
+        problems += commandProblems()
         problems += listingProblems()
         let fileNames = Set(files?.names ?? [])
         for frame in frameSubjects {
@@ -437,11 +444,28 @@ extension Project {
         return problems
     }
 
-    /// Problems with the Google Play and Amazon listings, and with the
+    /// What a render asks of a platform a command captures that it cannot
+    /// give: a command photographs scenes alone.
+    func commandProblems() -> [String] {
+        platforms.flatMap { platform -> [String] in
+            guard case .command = platform.capture else { return [] }
+            var problems: [String] = []
+            if !renderTests(on: platform.kind).isEmpty {
+                problems.append("the \(platform.name) runs no tests, and a render asks one for a screen")
+            }
+            if !(components(on: platform.kind) + renderComponents(on: platform.kind)).isEmpty {
+                problems.append("the \(platform.name) is captured by a command, which takes scenes, and a component is asked of it")
+            }
+            return problems
+        }
+    }
+
+    /// Problems with the other stores' listings, and with the
     /// platforms and locales that go to them.
     func listingProblems() -> [String] {
         var problems: [String] = []
-        for (store, property) in [(Store.googlePlay, "Project.play"), (.amazonAppstore, "Project.amazon")] {
+        for (store, property) in [(Store.googlePlay, "Project.play"), (.amazonAppstore, "Project.amazon"),
+                                  (.microsoftStore, "Project.microsoft")] {
             guard isListed(in: store) else {
                 // A platform with no shots is captured for renders alone and lists nothing.
                 let platforms = platforms(in: store).filter { !$0.shots.isEmpty }
@@ -453,7 +477,7 @@ extension Project {
             let languages = Dictionary(grouping: locales) { $0.language(in: store) }
             // Amazon lists in few languages, and shows the default one's
             // listing in the rest.
-            for locale in languages[nil] ?? [] where store == .googlePlay || locale == locales.first {
+            for locale in languages[nil] ?? [] where store != .amazonAppstore || locale == locales.first {
                 problems.append("locale \(locale.code) is App Store Connect's \(locale.store), which has no \(store.name) language")
             }
             for case (let language?, let locales) in languages where locales.count > 1 {
@@ -462,6 +486,7 @@ extension Project {
         }
         if play?.packageName.isEmpty == true { problems.append("Project.play names no package") }
         if amazon?.appID.isEmpty == true { problems.append("Project.amazon names no app") }
+        if microsoft?.storeID.isEmpty == true { problems.append("Project.microsoft names no Store ID") }
         return problems
     }
 
@@ -536,6 +561,17 @@ public struct AmazonAppstore: Sendable {
 
     public init(appID: String) {
         self.appID = appID
+    }
+}
+
+/// The app's Microsoft Store listing.
+public struct MicrosoftStore: Sendable {
+    /// The Store ID Partner Center shows under Product identity:
+    /// `9NBLGGH4R315`.
+    public var storeID: String
+
+    public init(storeID: String) {
+        self.storeID = storeID
     }
 }
 

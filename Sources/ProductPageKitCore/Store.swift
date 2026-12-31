@@ -6,6 +6,7 @@ public enum Store: String, CaseIterable, Sendable {
     case appStore
     case googlePlay
     case amazonAppstore
+    case microsoftStore
 
     /// Who enforces its rules, as problems name it.
     public var name: String {
@@ -13,6 +14,7 @@ public enum Store: String, CaseIterable, Sendable {
         case .appStore: "App Store Connect"
         case .googlePlay: "Google Play"
         case .amazonAppstore: "Amazon Appstore"
+        case .microsoftStore: "Microsoft Store"
         }
     }
 }
@@ -151,6 +153,53 @@ public enum AmazonImageType: String, CaseIterable, ImageSlot {
         case .promotionalImage: [CGSize(width: 1024, height: 500)]
         case .fireTVScreenshots, .fireTVBackground: [CGSize(width: 1920, height: 1080)]
         case .fireTVIcon: [CGSize(width: 1280, height: 720)]
+        }
+    }
+}
+
+/// An image slot of a Microsoft Store listing, by the submission API's name
+/// for it: each is a list per language, shown in the listing's order. The
+/// logos Microsoft asks of games and the art behind trailers are left out.
+public enum MicrosoftImageType: String, CaseIterable, ImageSlot {
+    /// Screenshots of the desktop app.
+    case screenshots = "Screenshot"
+    /// The app's tile on Store pages, instead of the package's own.
+    case icon = "Icon"
+
+    public var store: Store { .microsoftStore }
+    public var minimumImages: Int { 1 }
+
+    public var maximumImages: Int {
+        switch self {
+        case .screenshots: 10
+        case .icon: 1
+        }
+    }
+
+    public var maximumBytes: Int? { 50 << 20 }
+    public var encoding: ImageEncoding { .png }
+
+    public var canvas: CGSize {
+        switch self {
+        case .screenshots: CGSize(width: 1920, height: 1080)
+        case .icon: CGSize(width: 300, height: 300)
+        }
+    }
+
+    public func accepts(_ size: CGSize) -> Bool {
+        switch self {
+        case .screenshots:
+            let (long, short) = (max(size.width, size.height), min(size.width, size.height))
+            return (1366...3840).contains(long) && (768...2160).contains(short)
+        case .icon:
+            return size == canvas
+        }
+    }
+
+    public var sizeRule: String {
+        switch self {
+        case .screenshots: "1366 × 768 to 3840 × 2160, either way up"
+        case .icon: "300 × 300"
         }
     }
 }

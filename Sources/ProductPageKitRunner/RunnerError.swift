@@ -1,3 +1,4 @@
+public import CoreGraphics
 public import Foundation
 
 public enum RunnerError: Error, CustomStringConvertible {
@@ -36,6 +37,8 @@ public enum RunnerError: Error, CustomStringConvertible {
     case noAVD(String, available: [String])
     case emulatorExited(String, log: URL)
     case noAPK(String)
+    case noCapture(String, command: String, log: String)
+    case captureSize(String, was: CGSize, not: CGSize)
     case malformedReady(String)
     case componentBounds(String, count: Int)
     case componentOffScreen(String)
@@ -114,6 +117,10 @@ public enum RunnerError: Error, CustomStringConvertible {
             "There is no Android Virtual Device \(name)." + (available.isEmpty ? "" : " There are \(available.joined(separator: ", ")).")
         case .emulatorExited(let name, let log):
             "The emulator \(name) ended before it booted. Its output is in \(log.path)"
+        case .noCapture(let what, let command, let log):
+            "`\(command)` left no capture of \(what). Its output is in \(log)."
+        case .captureSize(let what, let was, let size):
+            "The capture of \(what) is \(Int(was.width)) × \(Int(was.height)), and \(Int(size.width)) × \(Int(size.height)) was asked for."
         case .noAPK(let path):
             "The Android build wrote no APK at \(path)."
         case .malformedReady(let line):

@@ -5,6 +5,7 @@ import Testing
 @testable import ProductPageKit
 import ProductPageKitAmazon
 import ProductPageKitASC
+import ProductPageKitMicrosoft
 import ProductPageKitPlay
 import ProductPageKitTestSupport
 
@@ -46,6 +47,7 @@ final class Fixture {
     let fake: FakeAppStoreConnect
     let play = FakeGooglePlay()
     var amazon = FakeAmazonAppstore()
+    var microsoft = FakeMicrosoftStore()
     var console = RecordingConsole()
     var environment: [String: String] = [
         "DEMO_EMAIL": "review@example.com", "DEMO_CODE": "s3cret-code",
@@ -91,10 +93,11 @@ final class Fixture {
     }
 
     var session: Session {
-        let (fake, play, amazon) = (fake, play, amazon)
+        let (fake, play, amazon, microsoft) = (fake, play, amazon, microsoft)
         return Session(project: project, root: root, environment: Environment(values: environment), console: console,
                        cache: cache, connectPlay: { GooglePlayAPI(credentials: FakeGooglePlay.credentials, transport: play) },
-                       connectAmazon: { AmazonAppstoreAPI(credentials: FakeAmazonAppstore.credentials, transport: amazon) }) {
+                       connectAmazon: { AmazonAppstoreAPI(credentials: FakeAmazonAppstore.credentials, transport: amazon) },
+                       connectMicrosoft: { MicrosoftStoreAPI(credentials: FakeMicrosoftStore.credentials, transport: microsoft, pause: { _ in }) }) {
             AppStoreConnect(credentials: Credentials(issuerID: "issuer", keyID: "KEY", privateKey: P256.Signing.PrivateKey()),
                             transport: fake)
         }

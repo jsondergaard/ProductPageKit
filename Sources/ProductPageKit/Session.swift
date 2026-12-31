@@ -3,6 +3,7 @@ public import Foundation
 public import ProductPageKitAmazon
 public import ProductPageKitASC
 public import ProductPageKitCore
+public import ProductPageKitMicrosoft
 public import ProductPageKitPlay
 
 /// Where commands print and ask: the terminal in use, a recording in tests.
@@ -50,6 +51,7 @@ public struct Session: Sendable {
     let connect: @Sendable () throws -> AppStoreConnect
     let connectPlay: @Sendable () throws -> GooglePlayAPI
     let connectAmazon: @Sendable () throws -> AmazonAppstoreAPI
+    let connectMicrosoft: @Sendable () throws -> MicrosoftStoreAPI
 
     @TaskLocal static var current: Session?
 
@@ -62,12 +64,14 @@ public struct Session: Sendable {
                   cache: Cache(bundleID: project.bundleID),
                   connectPlay: { GooglePlayAPI(credentials: try PlayCredentials(environment: environment)) },
                   connectAmazon: { AmazonAppstoreAPI(credentials: try AmazonCredentials(environment: environment)) },
+                  connectMicrosoft: { MicrosoftStoreAPI(credentials: try MicrosoftCredentials(environment: environment)) },
                   connect: { AppStoreConnect(credentials: try Credentials(environment: environment)) })
     }
 
     public init(project: Project, root: URL, environment: Environment, console: any Console, cache: Cache,
                 connectPlay: @escaping @Sendable () throws -> GooglePlayAPI,
                 connectAmazon: @escaping @Sendable () throws -> AmazonAppstoreAPI,
+                connectMicrosoft: @escaping @Sendable () throws -> MicrosoftStoreAPI,
                 connect: @escaping @Sendable () throws -> AppStoreConnect) {
         self.project = project
         self.root = root
@@ -76,6 +80,7 @@ public struct Session: Sendable {
         self.cache = cache
         self.connectPlay = connectPlay
         self.connectAmazon = connectAmazon
+        self.connectMicrosoft = connectMicrosoft
         self.connect = connect
     }
 

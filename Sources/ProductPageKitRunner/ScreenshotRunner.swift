@@ -53,6 +53,9 @@ public struct CaptureReport: Sendable {
 /// platform's own or `Project.android`), then each captures on its own
 /// emulator or device beside the rest (`captureAndroid`).
 ///
+/// A platform the project captures by a command of its own has it run once,
+/// beside the rest, for every scene in every locale (`captureByCommand`).
+///
 /// A capture whose app, device and settings are the same as when it was last
 /// taken is kept (see `CaptureInputs`); `force` takes everything again. A
 /// platform with nothing left to take neither boots a simulator nor launches.
@@ -114,6 +117,10 @@ public struct ScreenshotRunner: Sendable {
         // simulators install and launch it.
         var builds: [String: URL] = [:]
         var report = try await withThrowingTaskGroup(of: CaptureReport.self) { group in
+            for target in plan.targets {
+                guard case .command(let command) = target.platform.capture else { continue }
+                group.addTask { try await captureByCommand(target, command: command, files: capturedFiles, force: plan.force) }
+            }
             if let sdk {
                 // Each app builds once, however many platforms run it.
                 var apks: [AndroidApp: URL] = [:]
@@ -240,7 +247,7 @@ public struct ScreenshotRunner: Sendable {
                                   os: runtime.platform)
             case .window:
                 self = .mac
-            case .android, .drawn, .like:
+            case .android, .command, .drawn, .like:
                 preconditionFailure("\(platform.name) is not captured on a simulator or the Mac")
             }
         }
@@ -731,7 +738,7 @@ extension Platform.Kind {
         case .iPhone, .iPhoneDuo, .androidPhone, .androidTablet7, .androidTablet10, .fireTablet: .time
         case .iPad: .dateAndTime
         case .appleWatch, .appleTV, .mac, .androidTV, .wear, .featureGraphic, .tvBanner, .fireTV, .fireTVIcon, .fireTVBackground,
-             .amazonLargeIcon, .amazonSmallIcon, .amazonPromo: .none
+             .amazonLargeIcon, .amazonSmallIcon, .amazonPromo, .windows, .microsoftIcon: .none
         }
     }
 }

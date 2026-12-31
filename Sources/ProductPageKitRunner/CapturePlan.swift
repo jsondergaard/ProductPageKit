@@ -136,7 +136,7 @@ public struct CapturePlan: Sendable {
             // put up, which then joins the locales.
             let testing = !reviews.isEmpty || !(primary?.tests.isEmpty ?? true)
             let workers: Int = switch platform.capture {
-            case .window, .android, .drawn, .like: 1
+            case .window, .android, .command, .drawn, .like: 1
             case .simulator: max(1, min(request.workers ?? machine.simulators, request.locales.count + (testing ? 1 : 0)))
             }
             return Target(platform: platform, shots: shots, components: components, primary: primary,
@@ -190,6 +190,7 @@ public struct CapturePlan: Sendable {
             case .simulator(.named(let name), _): name
             case .window(let size): size.map { "a \(Int($0.width)) × \(Int($0.height)) window" } ?? "a window"
             case .android(let device, _): device.description
+            case .command(let command): "`\(command.run)`"
             case .drawn, .like: "nothing"
             }
             let workers = target.workers == 1 ? "1 worker" : "\(target.workers) workers"

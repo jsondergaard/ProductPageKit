@@ -1,8 +1,8 @@
 # ProductPageKit
 
-ProductPageKit keeps an app's App Store product page and its Google Play and
-Amazon Appstore listings in its repository and pushes them to the stores from
-one command-line tool:
+ProductPageKit keeps an app's App Store product page and its Google Play,
+Amazon Appstore and Microsoft Store listings in its repository and pushes them
+to the stores from one command-line tool:
 
 - the copy, in an Xcode String Catalog with translation states, and a local
   page for reviewing and editing it
@@ -22,6 +22,8 @@ one command-line tool:
 - the Google Play listing's text, screenshots, feature graphic and TV banner
 - the Amazon Appstore listing's text, screenshots, icons and Fire TV
   graphics, pushed to the app's next version or exported for a first one
+- the Microsoft Store listing's text, Windows screenshots and icon, pushed to
+  the app's next submission or exported for a first one
 
 The app decides when a screen is ready, so a capture never waits a fixed
 time. Generated files live in `~/Library/Caches`, and archives in Xcode's
@@ -39,6 +41,8 @@ changes, asks once, then applies exactly that plan.
   store presence
 - For Amazon pushes: a security profile with the App Submission API, and an
   app with a live version in the Amazon Appstore
+- For Microsoft Store pushes: an app registration in the Microsoft Entra
+  tenant Partner Center is linked to, and an app with a submission there
 - For Android captures: the Android SDK's platform-tools and emulator, from
   Android Studio or `$ANDROID_HOME`
 
@@ -156,6 +160,16 @@ AMAZON_CLIENT_ID=amzn1.application-oa2-client.…
 AMAZON_CLIENT_SECRET=…
 ```
 
+For the Microsoft Store, register an application in the Entra tenant linked to
+Partner Center, give it the Manager role there under Users, and create a client
+secret. `microsoft export` needs none of them.
+
+```bash
+MICROSOFT_TENANT_ID=…
+MICROSOFT_CLIENT_ID=…
+MICROSOFT_CLIENT_SECRET=…
+```
+
 The App Review account and contact details are read from variables the
 configuration names, and plans never print the password.
 
@@ -236,6 +250,11 @@ Outside a terminal, no arguments prints the help.
 | `amazon status` | Shows which listings of the upcoming Amazon version differ from the catalog, and how many images each slot holds. Writes nothing. |
 | `amazon submit` | Has Amazon check the upcoming version, then submits it for review. |
 | `amazon export <dir>` | Frames, then writes each language's text and images to folders laid out as the Developer Console asks for them. No network. |
+| `microsoft metadata push` | Makes each language's text in the app's pending Microsoft Store submission match the catalog's `microsoft.` copy. Never submits. |
+| `microsoft screenshots push` | Frames, then makes each image slot of the pending submission hold exactly the framed images. Never submits. |
+| `microsoft status` | Shows where the app's latest submission is, which of its listings differ from the catalog, and how many images each slot holds. Writes nothing. |
+| `microsoft submit` | Hands the pending submission in for certification. |
+| `microsoft export <csv> <dir>` | Frames, then writes a folder for Partner Center's Import listings, from the file its Export listing saved. No network. |
 | `export <dir>` | Copies the framed screenshots, the videos and the renders out of the cache. A custom page's or treatment's screenshots go in a folder of their own. `--platforms` and `--locales` narrow it; videos come only with an iOS platform. |
 | `cache size`, `cache prune` | Shows what the cache holds; deletes the build, its logs, and files nothing points to. |
 | `doctor` | Checks Xcode, the simulators, the Android SDK and devices, Screen Recording and the stores' credentials. |
@@ -267,6 +286,11 @@ Amazon lists in ten of App Store Connect's locales: `en-US`, `en-GB`,
 `en-AU`, `de-DE`, `es-ES`, `fr-FR`, `it`, `ja`, `pt-BR` and `zh-Hans`. Its
 commands leave the others out. The first locale is the listing's default
 language, so it has to be one of the ten.
+
+The Microsoft Store's languages come from a table too, in lower case as its API
+writes them: `en-US` is `en-us`, `da` is `da-dk`, `no` is `nb-no`, `es-MX` is
+`es-mx`. A project on the Microsoft Store with a locale the table lacks stops
+with a problem.
 
 ## Capturing screenshots
 
@@ -446,6 +470,31 @@ size and density, and the project's settings are the ones it was taken from.
 The project's capture files reach the app at `127.0.0.1:<port>` through
 `adb reverse`.
 
+### Windows, or anything else a command captures
+
+ProductPageKit does not drive Windows. A platform there names a command that
+takes its captures, wherever the app runs:
+
+```swift
+.windows(CaptureCommand(run: "Tools/capture-windows", version: "git rev-parse HEAD:App"), shots: ["inbox", "detail"]),
+```
+
+The command runs once for everything a run takes, at the repository root, with
+two variables. `PRODUCTPAGE_REQUEST` names a JSON file:
+
+```json
+{"platform": "windows", "width": 1920, "height": 1080, "appearance": "dark", "filesPort": 8721,
+ "locales": [{"code": "nb", "app": "nb", "scenes": [{"scene": "inbox", "file": "01_inbox.png"}]}]}
+```
+
+`PRODUCTPAGE_CAPTURES` names the folder it leaves each PNG in, as
+`<code>/<file>`. The project's capture files are served on this Mac at
+`filesPort` meanwhile. A PNG has the size asked for, the store's own unless the
+command names another; one that is missing, of one colour, or the same as
+another scene's stops the run. `version` prints what changes when the app does,
+and the captures are kept while it prints the same; without it every run takes
+them again. The command's output is in the cache's logs.
+
 Code that runs at launch reads `Scene.director.launchScene`; anything else
 reads `Scene.director.current`. A view marked `.captureHighlight()` is one a
 theme may draw attention to, such as a card lifted off the screen; its rect
@@ -572,6 +621,11 @@ images: the icon's art belongs in the 882 × 448 at its centre, and the
 background's subject in the 1214 × 830 at its centre, to the right. A slot
 that takes PNG alone is written as PNG whatever `output` says.
 
+`.windows` frames at 1920 × 1080, takes any size from 1366 × 768 to 3840 × 2160
+either way up, and holds up to ten. Microsoft asks for screenshots without
+added logos or messages, so they have no caption. `.microsoftIcon()` is drawn
+at 300 × 300, without a caption, and may be transparent.
+
 Frames are cached under a hash of everything drawn into them: the capture,
 its highlights, the caption, the tools executable and the theme's
 `layoutKey(for:)`. Editing a caption redraws that frame only, editing a theme
@@ -633,6 +687,12 @@ it in Xcode to edit every locale side by side, or run `productpage review`.
 | `amazon.featureBullets` | Amazon product feature bullets, one per line | 10 lines |
 | `amazon.keywords` | Amazon keywords, optional, or `keywords` | none |
 | `amazon.releaseNotes` | Amazon release notes, for an update | 4000 |
+| `microsoft.title` | Microsoft Store title, one of the names reserved in Partner Center | 255 |
+| `microsoft.description` | Microsoft Store description | 10000 |
+| `microsoft.shortDescription` | Microsoft Store short description, optional | 1000 |
+| `microsoft.features` | Microsoft Store product features, one per line, optional | 20 lines of 200 |
+| `microsoft.searchTerms` | Microsoft Store search terms, one per line, optional | 7 lines of 30 |
+| `microsoft.releaseNotes` | Microsoft Store what's new, optional | 1500 |
 | `reviewNotes` | App Review notes, not translated | 4000 |
 | `productReviewNote` | Every in-app product's App Review note, not translated | 4000 |
 | `screenshot.<shot>.kicker`, `.headline`, `.subline`, `.checklist` | A screenshot's caption | none |
@@ -651,7 +711,8 @@ caption's checklist holds one item per line, which a theme reads as
 the review page show it.
 
 The `play.` keys are part of the catalog only for a project with
-`Project.play`, and the `amazon.` keys for one with `Project.amazon`. An
+`Project.play`, the `amazon.` keys for one with `Project.amazon`, and the
+`microsoft.` keys for one with `Project.microsoft`. An
 `amazon.` key without a source language value sends the text of the key named
 after it in every language, so a project already on Google Play has to write
 the feature bullets alone. The App Store description never stands in, since
@@ -844,6 +905,48 @@ Console included. Nothing can change the app until Amazon has reviewed it.
 
 Uploading an APK and in-app items stay in the Developer Console.
 
+## Microsoft Store
+
+`Project.microsoft` names the app by the Store ID Partner Center shows under
+Product identity:
+
+```swift
+microsoft: MicrosoftStore(storeID: "9NBLGGH4R315"),
+```
+
+Microsoft's API changes an app that has a submission, so the first one is made
+in Partner Center, with its age ratings and packages. Its listings can come
+from the catalog: choose Export listing on the submission, then
+
+```bash
+swift run --package-path Tools/ProductPage productpage microsoft export ~/Downloads/listing.csv build/microsoft
+```
+
+writes `listings.csv`, the exported file with each language's copy filled in,
+beside the framed images. Import listings › Import folder in Partner Center
+takes the folder. A language without a title and description is left out with a
+warning, and so is a field the exported file has no row for.
+
+`microsoft metadata push` and `microsoft screenshots push` plan against the
+pending submission, or the published one when nothing is pending. Once the plan
+is confirmed they start a submission if there is none, write the changes and
+leave it pending for `microsoft submit` or Partner Center. A dry run and a
+refusal start nothing, and a failure deletes a submission the push started. A
+submission changed in Partner Center after the API made it can be finished only
+there, and one Microsoft is certifying cannot be changed.
+
+A metadata push writes the fields that differ and keeps the rest of the
+submission: packages, prices, the fields the catalog has no copy for. Languages
+the project does not have are reported, never removed. A screenshots push names
+each image after what it was drawn from, so a slot that holds the same images
+is left alone. The images go up in one archive, which replaces the one before:
+it always holds every image the submission still waits for, from the cache of
+the Mac that pushed them.
+
+`microsoft submit` hands in everything in the pending submission, and waits
+until Microsoft has taken it or says what is missing. Uploading packages, age
+ratings and prices stay in Partner Center.
+
 ## Renders
 
 Images of the app for somewhere other than the App Store, such as a website,
@@ -951,8 +1054,9 @@ run before anything uploads.
   components/   the latest component exports
   framed/       framed screenshots, named by what was drawn into them
   videos/       rendered videos, likewise
+  microsoft/    the images a pending Microsoft Store submission waits for
   ledger/       what each capture was taken from, to keep the unchanged ones
-  logs/         xcodebuild's output from the latest run
+  logs/         xcodebuild's and capture commands' output from the latest run
 ```
 
 Every run deletes what nothing configured needs any more. `cache prune`
@@ -965,13 +1069,14 @@ swift test
 ```
 
 Unit tests cover the catalog, validation, the product catalogue, the StoreKit
-file, token signing, the stores' clients, Google Play's and Amazon's
+file, token signing, the stores' clients, the other stores'
 languages, limits and image rules, the control protocol, the director, the capture plan, text
 layout, and the bezels and a sample theme against golden images. After a deliberate change to how something draws,
 `PRODUCTPAGE_RECORD_GOLDEN=1 swift test` records them again.
 
 Integration tests run every command, and the review server over HTTP,
-against an in-memory App Store Connect, Google Play and Amazon Appstore.
+against an in-memory App Store Connect, Google Play, Amazon Appstore and
+Microsoft Store.
 They also capture
 `Fixtures/SampleApp` on iPhone and Apple TV simulators and on the Mac, then
 frame and render it, check that a Release build of the app contains none of

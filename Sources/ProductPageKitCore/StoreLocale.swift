@@ -55,12 +55,29 @@ public struct StoreLocale: Hashable, Sendable {
         "it": "it-IT", "ja": "ja-JP", "pt-BR": "pt-BR", "zh-Hans": "zh-CN",
     ]
 
+    /// The Microsoft Store's language for the listing App Store Connect calls
+    /// `store`, or nil for one it has no listing language for.
+    public var microsoftLanguage: String? { Self.microsoftLanguages[store] }
+
+    /// App Store Connect's locales and the languages Partner Center lists
+    /// in, written in lower case as its API does.
+    static let microsoftLanguages: [String: String] = [
+        "ar-SA": "ar-sa", "bn-BD": "bn-bd", "ca": "ca-es", "cs": "cs-cz", "da": "da-dk", "de-DE": "de-de", "el": "el-gr",
+        "en-AU": "en-au", "en-CA": "en-ca", "en-GB": "en-gb", "en-US": "en-us", "es-ES": "es-es", "es-MX": "es-mx",
+        "fi": "fi-fi", "fr-CA": "fr-ca", "fr-FR": "fr-fr", "gu-IN": "gu-in", "he": "he-il", "hi": "hi-in", "hr": "hr-hr",
+        "hu": "hu-hu", "id": "id-id", "it": "it-it", "ja": "ja-jp", "kn-IN": "kn-in", "ko": "ko-kr", "ml-IN": "ml-in",
+        "mr-IN": "mr-in", "ms": "ms-my", "nl-NL": "nl-nl", "no": "nb-no", "pa-IN": "pa-in", "pl": "pl-pl", "pt-BR": "pt-br", "pt-PT": "pt-pt",
+        "ro": "ro-ro", "ru": "ru-ru", "sk": "sk-sk", "sl-SI": "sl-si", "sv": "sv-se", "ta-IN": "ta-in", "te-IN": "te-in",
+        "th": "th-th", "tr": "tr-tr", "uk": "uk-ua", "ur-PK": "ur-pk", "vi": "vi-vn", "zh-Hans": "zh-cn", "zh-Hant": "zh-tw",
+    ]
+
     /// What `store` calls the language, or nil when it has no listing in it.
     public func language(in store: Store) -> String? {
         switch store {
         case .appStore: self.store
         case .googlePlay: playLanguage
         case .amazonAppstore: amazonLanguage
+        case .microsoftStore: microsoftLanguage
         }
     }
 

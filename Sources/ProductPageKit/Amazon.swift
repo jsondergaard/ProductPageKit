@@ -39,18 +39,7 @@ struct AmazonImagesPlanner {
 
     func plan() async throws -> AmazonPlan {
         var plan = AmazonPlan()
-        let listed = Set(try await edit.listings().keys)
-        let slots = AmazonEdit.slots(framed.platforms, framed.locales)
-        let missing = Set(slots.map(\.language)).subtracting(listed).sorted()
-        if !missing.isEmpty {
-            plan.warn("\(missing.joined(separator: ", ")) \(missing.count == 1 ? "has" : "have") no listing to put images in; `amazon metadata push` creates \(missing.count == 1 ? "it" : "them")")
-        }
-        for slot in slots where listed.contains(slot.language) {
-            let images = framed.images(in: slot)
-            guard !images.isEmpty else {
-                plan.warn("\(slot.platform.name) lists no shots, so its \(slot.language) images are left as they are")
-                continue
-            }
+        for (slot, images) in framed.filled(listed: Set(try await edit.listings().keys), push: "amazon metadata push", plan: &plan) {
             let held = try await edit.imageCount(language: slot.language, type: slot.type)
             plan.add(AmazonChange(action: .upload, subject: "\(Store.amazonAppstore.name) · \(slot.platform.name) · \(slot.language)",
                                   lines: (held == 0 ? [] : ["delete \(held)"]) + ["upload \(images.map(\.name).joined(separator: ", "))"]) { edit in

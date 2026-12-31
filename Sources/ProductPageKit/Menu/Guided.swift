@@ -237,6 +237,38 @@ extension AmazonCommand.Export: Guided {
     }
 }
 
+extension MicrosoftCommand.Metadata.Push: Guided {
+    static func isAvailable(in project: Project) -> Bool { project.microsoft != nil }
+    static func arguments(_ ask: Prompter, _ project: Project) throws(MenuExit) -> [String] {
+        try ask.locales(project.locales(in: .microsoftStore)) + ask.writeMode()
+    }
+}
+
+extension MicrosoftCommand.Screenshots.Push: Guided {
+    static func isAvailable(in project: Project) -> Bool { project.microsoft != nil && !project.platforms(in: .microsoftStore).isEmpty }
+    static func arguments(_ ask: Prompter, _ project: Project) throws(MenuExit) -> [String] {
+        try ask.platforms(project.platforms(in: .microsoftStore)).arguments + ask.locales(project.locales(in: .microsoftStore))
+            + ask.writeMode()
+    }
+}
+
+extension MicrosoftCommand.Status: Guided {
+    static func isAvailable(in project: Project) -> Bool { project.microsoft != nil }
+}
+
+extension MicrosoftCommand.Submit: Guided {
+    static func isAvailable(in project: Project) -> Bool { project.microsoft != nil }
+    static func arguments(_ ask: Prompter, _ project: Project) throws(MenuExit) -> [String] { try ask.writeMode() }
+}
+
+extension MicrosoftCommand.Export: Guided {
+    static func isAvailable(in project: Project) -> Bool { project.microsoft != nil }
+    static func arguments(_ ask: Prompter, _ project: Project) throws(MenuExit) -> [String] {
+        try [ask.type("Which file did Partner Center's Export listing save?"), ask.type("Write the folder to import into which directory?")]
+            + ask.locales(project.locales(in: .microsoftStore))
+    }
+}
+
 extension ReviewCommand: Guided {}
 
 extension ExportCommand: Guided {

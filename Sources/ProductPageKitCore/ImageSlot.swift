@@ -25,12 +25,14 @@ public protocol ImageSlot: Sendable {
 public enum ImageEncoding: Sendable {
     /// JPEG, or PNG without an alpha channel.
     case opaque
+    /// PNG, with an alpha channel or without.
+    case png
     /// PNG without an alpha channel.
     case opaquePNG
     /// PNG with an alpha channel.
     case transparentPNG
 
-    public var isOpaque: Bool { self != .transparentPNG }
+    public var isOpaque: Bool { self == .opaque || self == .opaquePNG }
     /// Whether PNG is the only format taken.
     public var isPNG: Bool { self != .opaque }
 }
@@ -43,7 +45,7 @@ extension ImageSlot {
         switch image.format {
         case .png where image.hasAlpha && encoding.isOpaque:
             problems.append("is a PNG with an alpha channel, and \(store.name) takes 24-bit PNG without one")
-        case .png where !image.hasAlpha && !encoding.isOpaque:
+        case .png where !image.hasAlpha && encoding == .transparentPNG:
             problems.append("is a PNG without an alpha channel, and \(store.name) takes a transparent PNG")
         case .jpeg where encoding.isPNG:
             problems.append("is a JPEG, and \(store.name) takes PNG alone")

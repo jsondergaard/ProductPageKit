@@ -139,7 +139,20 @@ actor AccessTokens {
         let (response, data) = try await retry.send(.post) { try await transport.send(request, body: grant.body) }
         struct Granted: Decodable {
             let access_token: String
+            /// Seconds, which Microsoft Entra writes as text.
             let expires_in: Int
+
+            enum CodingKeys: CodingKey { case access_token, expires_in }
+
+            init(from decoder: any Decoder) throws {
+                let values = try decoder.container(keyedBy: CodingKeys.self)
+                access_token = try values.decode(String.self, forKey: .access_token)
+                if let text = try? values.decode(String.self, forKey: .expires_in), let seconds = Int(text) {
+                    expires_in = seconds
+                } else {
+                    expires_in = try values.decode(Int.self, forKey: .expires_in)
+                }
+            }
         }
         guard response.status.code < 400, let granted = try? JSONDecoder().decode(Granted.self, from: data) else {
             throw StoreAPIError(status: response.status.code, method: "POST", path: grant.url.absoluteString,

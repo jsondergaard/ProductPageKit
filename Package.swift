@@ -25,9 +25,11 @@ import PackageDescription
 //   service account's tokens, edits, listings and images.
 // - ProductPageKitAmazon: the Amazon App Submission API client: a security
 //   profile's tokens, the edit of the next version, listings and images.
+// - ProductPageKitMicrosoft: the Microsoft Store submission API client: an
+//   app registration's tokens, submissions, listings and images.
 // - ProductPageKitRunner: builds the app, drives simulators and the Mac app
 //   through the control protocol and Android emulators and devices through
-//   adb, and writes raw captures to the cache. It also archives the app and
+//   adb, has a project's command capture what it does not drive, and writes raw captures to the cache. It also archives the app and
 //   uploads the archives.
 // - ProductPageKit: the commands, and `ProductPageKit.main(project)` for each
 //   app's tools executable.
@@ -77,6 +79,7 @@ let package = Package(
         ),
         .target(name: "ProductPageKitPlay", dependencies: ["ProductPageKitCore", "ProductPageKitHTTP"], swiftSettings: settings),
         .target(name: "ProductPageKitAmazon", dependencies: ["ProductPageKitCore", "ProductPageKitHTTP"], swiftSettings: settings),
+        .target(name: "ProductPageKitMicrosoft", dependencies: ["ProductPageKitCore", "ProductPageKitHTTP"], swiftSettings: settings),
         .target(
             name: "ProductPageKitRunner",
             dependencies: ["ProductPageKitCore", "ProductPageKitControl"],
@@ -90,6 +93,7 @@ let package = Package(
                 "ProductPageKitASC",
                 "ProductPageKitPlay",
                 "ProductPageKitAmazon",
+                "ProductPageKitMicrosoft",
                 "ProductPageKitRunner",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
@@ -99,10 +103,10 @@ let package = Package(
         .testTarget(name: "ProductPageKitCaptureTests",
                     dependencies: ["ProductPageKitCapture", "ProductPageKitControl", "ProductPageKitCore", "ProductPageKitTestSupport"]),
         // Golden image comparison, shared by the test targets that draw, and
-        // an in-memory Google Play and Amazon Appstore.
+        // an in-memory Google Play, Amazon Appstore and Microsoft Store.
         .target(name: "ProductPageKitTestSupport",
                 dependencies: ["ProductPageKitCore", "ProductPageKitHTTP", "ProductPageKitPlay", "ProductPageKitAmazon",
-                               .product(name: "HTTPTypes", package: "swift-http-types")],
+                               "ProductPageKitMicrosoft", .product(name: "HTTPTypes", package: "swift-http-types")],
                 path: "Tests/Support", swiftSettings: settings),
         // `Golden` reads its images from beside the test's source, not a bundle.
         .testTarget(name: "ProductPageKitFramesTests", dependencies: ["ProductPageKitFrames", "ProductPageKitTestSupport"],
@@ -129,6 +133,11 @@ let package = Package(
         .testTarget(
             name: "ProductPageKitAmazonTests",
             dependencies: ["ProductPageKitAmazon", "ProductPageKitCore", "ProductPageKitHTTP", "ProductPageKitTestSupport",
+                           .product(name: "HTTPTypes", package: "swift-http-types")]
+        ),
+        .testTarget(
+            name: "ProductPageKitMicrosoftTests",
+            dependencies: ["ProductPageKitMicrosoft", "ProductPageKitCore", "ProductPageKitHTTP", "ProductPageKitTestSupport",
                            .product(name: "HTTPTypes", package: "swift-http-types")]
         ),
         .testTarget(

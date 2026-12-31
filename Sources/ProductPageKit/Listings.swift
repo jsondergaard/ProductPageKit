@@ -6,8 +6,8 @@ import ProductPageKitCore
 /// no value.
 typealias ListingText = [Field: String]
 
-/// A store's draft of an app's listing, which a Google Play or an Amazon
-/// push writes to.
+/// A store's draft of an app's listing, which a push to any store but the
+/// App Store writes to.
 protocol ListingEdit: Sendable {
     associatedtype Slot: ImageSlot & Hashable
 
@@ -49,7 +49,7 @@ extension Field {
     /// rather than the text.
     func canonical(_ value: String) -> String {
         switch self {
-        case .amazonFeatureBullets: Field.lines(of: value).joined(separator: "\n")
+        case .amazonFeatureBullets, .microsoftFeatures, .microsoftSearchTerms: Field.lines(of: value).joined(separator: "\n")
         case .amazonKeywords: Set(Self.items(of: value)).sorted().joined(separator: ", ")
         default: value
         }
@@ -170,6 +170,27 @@ struct FramedListing: Sendable {
     /// A slot's images, in order.
     func images<Slot>(in slot: LocalizedSlot<Slot>) -> [FramedScreenshot] {
         screenshots.of(.store, on: slot.platform.kind, in: slot.locale)
+    }
+
+    /// The slots a push to a store fills only where a language has a listing,
+    /// each with its images. `plan` warns of the languages without one and of
+    /// the platforms without shots.
+    /// - Parameter push: the command that creates listings.
+    func filled<Edit: ListingEdit>(listed: Set<String>, push: String,
+                                   plan: inout WritePlan<Edit>) -> [(slot: LocalizedSlot<Edit.Slot>, images: [FramedScreenshot])] {
+        let slots = Edit.slots(platforms, locales)
+        let missing = Set(slots.map(\.language)).subtracting(listed).sorted()
+        if !missing.isEmpty {
+            plan.warn("\(missing.joined(separator: ", ")) \(missing.count == 1 ? "has" : "have") no listing to put images in; `\(push)` creates \(missing.count == 1 ? "it" : "them")")
+        }
+        return slots.filter { listed.contains($0.language) }.compactMap { slot in
+            let images = images(in: slot)
+            guard !images.isEmpty else {
+                plan.warn("\(slot.platform.name) lists no shots, so its \(slot.language) images are left as they are")
+                return nil
+            }
+            return (slot, images)
+        }
     }
 
     /// Why the store would refuse each image, so a push stops before it

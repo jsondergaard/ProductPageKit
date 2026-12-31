@@ -266,7 +266,7 @@ actor Review {
             Section(id: "app-review", group: "Copy", title: "App Review", kind: .copy,
                     fields: copy.fields.filter { [Field.reviewNotes, .productReviewNote].contains($0) }.map(\.key)),
         ]
-        sections.insert(contentsOf: [Store.googlePlay, .amazonAppstore].filter(project.isListed).map { store in
+        sections.insert(contentsOf: [Store.googlePlay, .amazonAppstore, .microsoftStore].filter(project.isListed).map { store in
             Section(id: Self.sectionPrefix(store) + "listing", group: "Copy", title: store.name, kind: .copy,
                     fields: Field.listing(in: store).map(\.key))
         }, at: 2)
@@ -304,6 +304,7 @@ actor Review {
         case .appStore: ""
         case .googlePlay: "play-"
         case .amazonAppstore: "amazon-"
+        case .microsoftStore: "microsoft-"
         }
     }
 

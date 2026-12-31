@@ -71,6 +71,9 @@ public struct Cache: Sendable {
 
     public var framed: URL { directory.appending(path: "framed") }
     public var videos: URL { directory.appending(path: "videos") }
+    /// The images the app's pending Microsoft Store submission waits for,
+    /// which every push sends together.
+    public var microsoftImages: URL { directory.appending(path: "microsoft") }
 
     public func review(_ platform: Platform, _ kind: ReviewScreenshot.Kind) -> URL {
         directory.appending(path: "review/\(platform.id)/\(kind.rawValue).png")
@@ -85,7 +88,7 @@ public struct Cache: Sendable {
     /// emulator or device runs one app in front, for every app.
     public func lock(_ platform: Platform) -> URL {
         switch platform.capture {
-        case .simulator, .drawn, .like: directory.appending(path: "locks/\(platform.id).lock")
+        case .simulator, .command, .drawn, .like: directory.appending(path: "locks/\(platform.id).lock")
         case .window: root.appending(path: "locks/\(platform.id).lock")
         case .android(let device, _): root.appending(path: "locks/android-\(device.name).lock")
         }
