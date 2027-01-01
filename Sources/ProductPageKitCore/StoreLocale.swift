@@ -78,6 +78,7 @@ public struct StoreLocale: Hashable, Sendable {
         case .googlePlay: playLanguage
         case .amazonAppstore: amazonLanguage
         case .microsoftStore: microsoftLanguage
+        case .appStream: code
         }
     }
 

@@ -143,6 +143,7 @@ public struct Project: Sendable {
         case .googlePlay: play != nil
         case .amazonAppstore: amazon != nil
         case .microsoftStore: microsoft != nil
+        case .appStream: !platforms(in: .appStream).isEmpty
         }
     }
 

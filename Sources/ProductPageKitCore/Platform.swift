@@ -61,6 +61,8 @@ public struct Platform: Sendable {
         case windows = "windows"
         /// The 300 × 300 tile the Microsoft Store shows the app as.
         case microsoftIcon = "microsofticon"
+        /// The desktop app on Linux, whose window is the whole screenshot.
+        case linux = "linux"
 
         public var name: String {
             switch self {
@@ -86,6 +88,7 @@ public struct Platform: Sendable {
             case .amazonPromo: "Amazon promotional image"
             case .windows: "Windows"
             case .microsoftIcon: "Microsoft Store icon"
+            case .linux: "Linux"
             }
         }
 
@@ -160,17 +163,20 @@ public struct Platform: Sendable {
             }
         }
 
+        /// The AppStream metadata's image slot, or nil for a store.
+        public var appStreamImageType: AppStreamImageType? { self == .linux ? .screenshots : nil }
+
         /// The listing's image slot, or nil for the App Store, whose
         /// screenshot sets go by `displayType`.
-        public var slot: (any ImageSlot)? { playImageType ?? amazonImageType ?? microsoftImageType }
+        public var slot: (any ImageSlot)? { playImageType ?? amazonImageType ?? microsoftImageType ?? appStreamImageType }
 
         /// Whether a frame has words, from the catalog. The app's icons and
         /// the picture behind its page on Fire TV have none, nor do Windows
-        /// screenshots, which Microsoft asks to show the app without added
-        /// logos or messages.
+        /// and Linux screenshots, which Microsoft and Flathub ask to show the
+        /// app alone.
         public var showsCaption: Bool {
             switch self {
-            case .fireTVIcon, .fireTVBackground, .amazonLargeIcon, .amazonSmallIcon, .windows, .microsoftIcon: false
+            case .fireTVIcon, .fireTVBackground, .amazonLargeIcon, .amazonSmallIcon, .windows, .microsoftIcon, .linux: false
             default: true
             }
         }
@@ -223,8 +229,8 @@ public struct Platform: Sendable {
             case .iPad: .iPad
             case .iPhoneDuo: .iPhoneDuo
             case .appleWatch: .appleWatch
-            // Both are windows.
-            case .mac, .windows: .mac
+            // Each is a window.
+            case .mac, .windows, .linux: .mac
             case .appleTV: .appleTV
             case .androidPhone: .androidPhone
             case .androidTablet7, .androidTablet10, .fireTablet: .androidTablet
@@ -408,6 +414,11 @@ public struct Platform: Sendable {
     /// caption.
     public static func microsoftIcon(_ shot: Shot = "microsoftIcon") -> Platform {
         Platform(kind: .microsoftIcon, shots: [shot], capture: .drawn)
+    }
+
+    /// The desktop app on Linux, captured by `command`.
+    public static func linux(_ command: CaptureCommand, shots: [Shot] = []) -> Platform {
+        Platform(kind: .linux, shots: shots, capture: .command(command))
     }
 
     /// The folder its screenshots live in, and its name on the command line.

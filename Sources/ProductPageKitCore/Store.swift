@@ -7,6 +7,10 @@ public enum Store: String, CaseIterable, Sendable {
     case googlePlay
     case amazonAppstore
     case microsoftStore
+    /// What GNOME Software, KDE Discover and Flathub list a Linux app from:
+    /// its AppStream metadata, which names the screenshots by address. The
+    /// project publishes both, so nothing is pushed.
+    case appStream
 
     /// Who enforces its rules, as problems name it.
     public var name: String {
@@ -15,6 +19,7 @@ public enum Store: String, CaseIterable, Sendable {
         case .googlePlay: "Google Play"
         case .amazonAppstore: "Amazon Appstore"
         case .microsoftStore: "Microsoft Store"
+        case .appStream: "AppStream"
         }
     }
 }
@@ -202,4 +207,20 @@ public enum MicrosoftImageType: String, CaseIterable, ImageSlot {
         case .icon: "300 × 300"
         }
     }
+}
+
+/// An image slot of a Linux app's AppStream metadata.
+public enum AppStreamImageType: String, CaseIterable, ImageSlot {
+    case screenshots
+
+    public var store: Store { .appStream }
+    public var minimumImages: Int { 1 }
+    /// AppStream names no limit. More than this is more than anyone looks at.
+    public var maximumImages: Int { 10 }
+    public var maximumBytes: Int? { nil }
+    public var encoding: ImageEncoding { .png }
+    /// AppStream suggests 16:9.
+    public var canvas: CGSize { CGSize(width: 1920, height: 1080) }
+    public func accepts(_ size: CGSize) -> Bool { size.width > 0 && size.height > 0 }
+    public var sizeRule: String { "any size" }
 }

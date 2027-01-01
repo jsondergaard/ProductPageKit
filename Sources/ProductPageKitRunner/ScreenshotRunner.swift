@@ -738,7 +738,7 @@ extension Platform.Kind {
         case .iPhone, .iPhoneDuo, .androidPhone, .androidTablet7, .androidTablet10, .fireTablet: .time
         case .iPad: .dateAndTime
         case .appleWatch, .appleTV, .mac, .androidTV, .wear, .featureGraphic, .tvBanner, .fireTV, .fireTVIcon, .fireTVBackground,
-             .amazonLargeIcon, .amazonSmallIcon, .amazonPromo, .windows, .microsoftIcon: .none
+             .amazonLargeIcon, .amazonSmallIcon, .amazonPromo, .windows, .microsoftIcon, .linux: .none
         }
     }
 }

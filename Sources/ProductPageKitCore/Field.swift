@@ -186,6 +186,17 @@ public struct Field: Hashable, Sendable {
     public static let microsoftListing: [Field] = [.microsoftTitle, .microsoftDescription, .microsoftReleaseNotes, .microsoftFeatures,
                                                    .microsoftSearchTerms, .microsoftShortDescription]
 
+    /// What software centers show under the app's name.
+    public static let linuxSummary = Field("linux.summary", title: "Linux summary, without a period", maxLength: nil, store: .appStream)
+    public static let linuxDescription = Field("linux.description", title: "Linux description", maxLength: nil, store: .appStream)
+    /// The desktop entry's `GenericName`, such as "Media Player".
+    public static let linuxGenericName = Field("linux.genericName", title: "Linux generic name, the kind of app a menu shows with its name",
+                                               maxLength: nil, store: .appStream, required: false)
+
+    /// The text a Linux app's AppStream metadata and desktop entry are
+    /// written from, which the project does.
+    public static let linuxListing: [Field] = [.linuxSummary, .linuxDescription, .linuxGenericName]
+
     /// The text of `store`'s listing.
     public static func listing(in store: Store) -> [Field] {
         switch store {
@@ -193,6 +204,7 @@ public struct Field: Hashable, Sendable {
         case .googlePlay: playListing
         case .amazonAppstore: amazonListing
         case .microsoftStore: microsoftListing
+        case .appStream: linuxListing
         }
     }
 }

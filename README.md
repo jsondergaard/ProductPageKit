@@ -24,6 +24,8 @@ to the stores from one command-line tool:
   graphics, pushed to the app's next version or exported for a first one
 - the Microsoft Store listing's text, Windows screenshots and icon, pushed to
   the app's next submission or exported for a first one
+- a Linux app's text and screenshots, for the project to write the AppStream
+  metadata from that GNOME Software, KDE Discover and Flathub list it by
 
 The app decides when a screen is ready, so a capture never waits a fixed
 time. Generated files live in `~/Library/Caches`, and archives in Xcode's
@@ -470,16 +472,17 @@ size and density, and the project's settings are the ones it was taken from.
 The project's capture files reach the app at `127.0.0.1:<port>` through
 `adb reverse`.
 
-### Windows, or anything else a command captures
+### Windows, Linux and anything else a command captures
 
-ProductPageKit does not drive Windows. A platform there names a command that
-takes its captures, wherever the app runs:
+ProductPageKit drives neither Windows nor Linux. A platform there names a
+command that takes its captures, wherever the app runs:
 
 ```swift
 .windows(CaptureCommand(run: "Tools/capture-windows", version: "git rev-parse HEAD:App"), shots: ["inbox", "detail"]),
+.linux(CaptureCommand(run: "Tools/capture-linux", version: "git rev-parse HEAD:App"), shots: ["inbox", "detail"]),
 ```
 
-The command runs once for everything a run takes, at the repository root, with
+Each command runs once for everything a run takes, at the repository root, with
 two variables. `PRODUCTPAGE_REQUEST` names a JSON file:
 
 ```json
@@ -626,6 +629,11 @@ either way up, and holds up to ten. Microsoft asks for screenshots without
 added logos or messages, so they have no caption. `.microsoftIcon()` is drawn
 at 300 × 300, without a caption, and may be transparent.
 
+`.linux` frames at 1920 × 1080, in the 16:9 AppStream suggests, takes any size
+and holds up to ten, without captions, since Flathub asks for the app's window
+alone. AppStream metadata names its screenshots by address, so there is nothing
+to push: `export` copies them out for the project to publish beside it.
+
 Frames are cached under a hash of everything drawn into them: the capture,
 its highlights, the caption, the tools executable and the theme's
 `layoutKey(for:)`. Editing a caption redraws that frame only, editing a theme
@@ -693,6 +701,9 @@ it in Xcode to edit every locale side by side, or run `productpage review`.
 | `microsoft.features` | Microsoft Store product features, one per line, optional | 20 lines of 200 |
 | `microsoft.searchTerms` | Microsoft Store search terms, one per line, optional | 7 lines of 30 |
 | `microsoft.releaseNotes` | Microsoft Store what's new, optional | 1500 |
+| `linux.summary` | Linux summary, which software centers show under the app's name | none |
+| `linux.description` | Linux description | none |
+| `linux.genericName` | Linux generic name, which a menu shows with the app's, optional | none |
 | `reviewNotes` | App Review notes, not translated | 4000 |
 | `productReviewNote` | Every in-app product's App Review note, not translated | 4000 |
 | `screenshot.<shot>.kicker`, `.headline`, `.subline`, `.checklist` | A screenshot's caption | none |
@@ -712,7 +723,9 @@ the review page show it.
 
 The `play.` keys are part of the catalog only for a project with
 `Project.play`, the `amazon.` keys for one with `Project.amazon`, and the
-`microsoft.` keys for one with `Project.microsoft`. An
+`microsoft.` keys for one with `Project.microsoft` and the `linux.` keys for
+one with a `.linux` platform. The project writes the app's AppStream metadata
+and desktop entry from them. An
 `amazon.` key without a source language value sends the text of the key named
 after it in every language, so a project already on Google Play has to write
 the feature bullets alone. The App Store description never stands in, since
